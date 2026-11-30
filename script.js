@@ -9,68 +9,79 @@
 
   let time = 0;
   let gameStarted = false;
+  let screenShake = 0;
+  let warningMessage = "";
+  let warningTimer = 0;
 
   // ==========================================
-  // PHASE 3, 4, 5, 6 & 7: TILE MAP & MAPPING SYSTEM
+  // PHASE 3 - 8: TILE MAP, SAFE & DANGEROUS TILES
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
   const ROWS = 15;
 
-  // Legend: 0 = Wall, 1 = Floor, 2 = Start, 3 = Exit, 4 = Pillar
+  // Legend:
+  // 0 = Wall, 1 = Safe Floor, 2 = Start, 3 = Exit, 4 = Pillar
+  // 5 = Spike Trap, 6 = Collapsing Tile, 7 = Cracked Floor Trap
   const levelsData = [
     [
       [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-      [0,2,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,3,0],
+      [0,2,1,5,1,0,1,1,6,1,1,1,1,0,1,7,1,1,3,0],
       [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
       [0,1,0,4,1,1,1,1,4,0,4,1,1,1,1,4,0,1,1,0],
-      [0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0],
-      [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0],
+      [0,6,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,5,0],
+      [0,1,1,1,7,1,1,1,1,0,1,1,1,1,6,1,1,1,1,0],
       [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
-      [0,4,1,1,1,4,0,1,1,1,1,1,0,4,1,1,1,4,1,0],
+      [0,4,1,1,1,4,0,1,5,1,1,1,0,4,1,1,1,4,1,0],
       [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
-      [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0],
+      [0,1,1,1,1,6,1,1,1,0,1,1,7,1,1,1,1,1,1,0],
       [0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0],
-      [0,1,1,4,1,1,1,1,4,0,4,1,1,1,1,4,1,1,1,0],
-      [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
-      [0,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0],
+      [0,1,1,4,1,1,1,1,4,0,4,1,1,1,1,4,1,5,1,0],
+      [0,5,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
+      [0,1,1,1,1,0,1,1,1,7,1,1,1,0,1,1,1,1,1,0],
       [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
     ]
   ];
 
   let currentLevelIndex = 0;
 
-  // Fog of War / Exploration Grid (0 = Unexplored, 1 = Explored)
   let exploredGrid = [];
-  // Safe Mapped Tiles Grid (0 = Not Mapped Safe, 1 = Mapped Safe)
-  let mappedSafeGrid = [];
-  // Mapping animation pulse tracking per tile
+  // 0 = Unmapped, 1 = Safe (Green), 2 = Danger (Red)
+  let mappedStatusGrid = [];
   let mappingAnimations = [];
+  // Tracks triggered/activated traps
+  let activatedTrapsGrid = [];
 
   function initGrids() {
     exploredGrid = [];
-    mappedSafeGrid = [];
+    mappedStatusGrid = [];
     mappingAnimations = [];
+    activatedTrapsGrid = [];
     for (let r = 0; r < ROWS; r++) {
       let expRow = [];
-      let safeRow = [];
+      let statusRow = [];
       let animRow = [];
+      let trigRow = [];
       for (let c = 0; c < COLS; c++) {
         expRow.push(0);
-        safeRow.push(0);
+        statusRow.push(0);
         animRow.push(0);
+        trigRow.push(0);
       }
       exploredGrid.push(expRow);
-      mappedSafeGrid.push(safeRow);
+      mappedStatusGrid.push(statusRow);
       mappingAnimations.push(animRow);
+      activatedTrapsGrid.push(trigRow);
     }
   }
   initGrids();
 
-  // Player Object Configuration
+  const SPAWN_X = 60;
+  const SPAWN_Y = 60;
+
   const player = {
-    x: 60,
-    y: 60,
+    x: SPAWN_X,
+    y: SPAWN_Y,
     radius: 13,
     speed: 2.6,
     dx: 0,
@@ -79,17 +90,15 @@
     isMoving: false,
     animTimer: 0,
     visionRadius: 3.5,
-    mappingRange: 2.2 // Tile distance player can map using SPACE / Click
+    mappingRange: 2.3
   };
 
-  // Keyboard Tracking
   const keys = {};
   window.addEventListener('keydown', (e) => {
     keys[e.key.toLowerCase()] = true;
 
-    // SPACE BAR to trigger Safe Tile Mapping Action
     if (e.code === 'Space' && gameStarted) {
-      triggerSafeMapping();
+      triggerTileMapping();
       e.preventDefault();
     }
   });
@@ -98,18 +107,13 @@
     keys[e.key.toLowerCase()] = false;
   });
 
-  // Mouse Click Mapping Action
   canvas.addEventListener('click', (e) => {
     if (!gameStarted) return;
     const rect = canvas.getBoundingClientRect();
-    const clickX = e.clientX - rect.left;
-    const clickY = e.clientY - rect.top;
-    
-    // Scale to canvas 800x600 resolution if scaled via CSS
     const scaleX = WIDTH / canvas.clientWidth;
     const scaleY = HEIGHT / canvas.clientHeight;
-    const targetCanvasX = clickX * scaleX;
-    const targetCanvasY = clickY * scaleY;
+    const targetCanvasX = (e.clientX - rect.left) * scaleX;
+    const targetCanvasY = (e.clientY - rect.top) * scaleY;
 
     const targetCol = Math.floor(targetCanvasX / TILE_SIZE);
     const targetRow = Math.floor(targetCanvasY / TILE_SIZE);
@@ -119,12 +123,15 @@
 
     const dist = Math.sqrt((targetCol - pCol) ** 2 + (targetRow - pRow) ** 2);
     if (dist <= player.mappingRange) {
-      markTileAsSafe(targetRow, targetCol);
+      inspectAndMapTile(targetRow, targetCol);
     }
   });
 
-  // Core Mapping Function for nearby tiles (Triggered by SPACE)
-  function triggerSafeMapping() {
+  function isDangerousTileType(tile) {
+    return tile === 5 || tile === 6 || tile === 7;
+  }
+
+  function triggerTileMapping() {
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
     const range = player.mappingRange;
@@ -133,24 +140,35 @@
       for (let c = 0; c < COLS; c++) {
         const dist = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
         if (dist <= range) {
-          markTileAsSafe(r, c);
+          inspectAndMapTile(r, c);
         }
       }
     }
   }
 
-  function markTileAsSafe(row, col) {
+  function inspectAndMapTile(row, col) {
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const map = levelsData[currentLevelIndex];
-      // Only walkable paths/floors or start/exit can be marked safe
-      if (map[row][col] !== 0) {
-        mappedSafeGrid[row][col] = 1;
-        mappingAnimations[row][col] = 1.0; // Trigger discovery animation pulse
+      const tile = map[row][col];
+
+      if (tile === 0 || tile === 4) return; // Ignore walls/pillars
+
+      if (isDangerousTileType(tile)) {
+        mappedStatusGrid[row][col] = 2; // Danger (Red)
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("DANGER DETECTED AHEAD!");
+      } else {
+        mappedStatusGrid[row][col] = 1; // Safe (Green)
+        mappingAnimations[row][col] = 1.0;
       }
     }
   }
 
-  // Collision functions
+  function triggerWarning(msg) {
+    warningMessage = msg;
+    warningTimer = 2.0; // seconds
+  }
+
   function isSolidTile(row, col) {
     const map = levelsData[currentLevelIndex];
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
@@ -175,8 +193,40 @@
     return false;
   }
 
-  function updatePlayer() {
+  // Check if player stepped onto an active danger trap
+  function checkTrapActivation() {
+    const pCol = Math.floor(player.x / TILE_SIZE);
+    const pRow = Math.floor(player.y / TILE_SIZE);
+    const map = levelsData[currentLevelIndex];
+
+    if (pRow >= 0 && pRow < ROWS && pCol >= 0 && pCol < COLS) {
+      const tile = map[pRow][pCol];
+      if (isDangerousTileType(tile)) {
+        // Reveal & Activate Trap
+        mappedStatusGrid[pRow][pCol] = 2;
+        activatedTrapsGrid[pRow][pCol] = 1;
+        mappingAnimations[pRow][pCol] = 1.0;
+        screenShake = 15;
+
+        let trapName = "TRAP";
+        if (tile === 5) trapName = "SPIKE TRAP";
+        if (tile === 6) trapName = "COLLAPSING FLOOR";
+        if (tile === 7) trapName = "CRACKED FLOOR";
+
+        triggerWarning(`${trapName} TRIGGERED! RETURNING TO START...`);
+
+        // Reset player back to spawn
+        player.x = SPAWN_X;
+        player.y = SPAWN_Y;
+      }
+    }
+  }
+
+  function updatePlayer(dt) {
     if (!gameStarted) return;
+
+    if (screenShake > 0) screenShake -= 1;
+    if (warningTimer > 0) warningTimer -= dt;
 
     player.dx = 0;
     player.dy = 0;
@@ -214,6 +264,9 @@
       player.animTimer += 0.15;
     }
 
+    // Check trap activation
+    checkTrapActivation();
+
     // Reveal Fog of War tiles
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
@@ -239,23 +292,30 @@
     }
   }
 
-  function getExplorationPercentage() {
+  function getHUDStats() {
     let totalWalkable = 0;
     let exploredWalkable = 0;
+    let dangersDiscovered = 0;
+    let totalDangers = 0;
     const map = levelsData[currentLevelIndex];
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (map[r][c] !== 0) {
+        const tile = map[r][c];
+        if (tile !== 0) {
           totalWalkable++;
           if (exploredGrid[r][c] === 1) exploredWalkable++;
         }
+        if (isDangerousTileType(tile)) {
+          totalDangers++;
+          if (mappedStatusGrid[r][c] === 2) dangersDiscovered++;
+        }
       }
     }
-    return totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
+    const percent = totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
+    return { percent, dangersDiscovered, totalDangers };
   }
 
-  // Golden Menu Particles
   const menuParticles = [];
   for (let i = 0; i < 45; i++) {
     menuParticles.push({
@@ -354,13 +414,11 @@
 
     let bounce = player.isMoving ? Math.sin(player.animTimer * 2) * 2 : 0;
     
-    // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
     ctx.ellipse(0, player.radius - 2, 10, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Body
     ctx.fillStyle = '#b99a64';
     ctx.beginPath();
     ctx.roundRect(-9, -10 + bounce, 18, 20, 4);
@@ -369,13 +427,11 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Head
     ctx.fillStyle = '#e5c37e';
     ctx.beginPath();
     ctx.arc(0, -12 + bounce, 8, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eyes / Direction
     ctx.fillStyle = '#080a09';
     let eyeOffsetX = 0;
     let eyeOffsetY = -12 + bounce;
@@ -389,8 +445,14 @@
     ctx.restore();
   }
 
-  // Draw Game Arena with Safe Tile Mapping & Green Highlights
   function drawGameArena() {
+    ctx.save();
+    if (screenShake > 0) {
+      const dx = (Math.random() - 0.5) * screenShake;
+      const dy = (Math.random() - 0.5) * screenShake;
+      ctx.translate(dx, dy);
+    }
+
     ctx.fillStyle = '#050705';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -402,8 +464,9 @@
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
         const isExplored = exploredGrid[r][c] === 1;
-        const isSafeMapped = mappedSafeGrid[r][c] === 1;
+        const mapStatus = mappedStatusGrid[r][c]; // 0 = Unmapped, 1 = Safe, 2 = Danger
         const animPulse = mappingAnimations[r][c];
+        const isTriggered = activatedTrapsGrid[r][c] === 1;
 
         const pCol = player.x / TILE_SIZE;
         const pRow = player.y / TILE_SIZE;
@@ -416,7 +479,7 @@
           continue;
         }
 
-        // Render base tiles
+        // Base tile appearance
         if (tile === 0) {
           ctx.fillStyle = inVision ? '#151914' : '#0d100e';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -427,7 +490,8 @@
           ctx.fillStyle = inVision ? '#0f120e' : '#090b0a';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
         } 
-        else if (tile === 1 || tile === 2) {
+        else if (tile === 1 || tile === 2 || isDangerousTileType(tile)) {
+          // Dangerous tiles look like normal stone floor until mapped or triggered!
           ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#1b2018' : '#171c15') : '#111410';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
@@ -437,6 +501,16 @@
           if (tile === 2) {
             ctx.fillStyle = 'rgba(185, 154, 100, 0.15)';
             ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+          }
+
+          // Subtle crack lines on Cracked Floor tiles (Tile 7) even before mapping
+          if (tile === 7 && inVision) {
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.beginPath();
+            ctx.moveTo(x + 10, y + 10);
+            ctx.lineTo(x + 22, y + 20);
+            ctx.lineTo(x + 16, y + 32);
+            ctx.stroke();
           }
         } 
         else if (tile === 3) {
@@ -465,27 +539,70 @@
         }
 
         // ==========================================
-        // PHASE 7: SAFE TILE HIGHLIGHTS & SYMBOLS
+        // SAFE TILE MARKING (GREEN)
         // ==========================================
-        if (isSafeMapped && tile !== 0) {
-          ctx.fillStyle = 'rgba(46, 204, 113, 0.28)';
+        if (mapStatus === 1) {
+          ctx.fillStyle = 'rgba(46, 204, 113, 0.25)';
           ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-
           ctx.strokeStyle = '#2ecc71';
           ctx.lineWidth = 1.5;
           ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
-          // Safe Symbol Checkmark
           ctx.fillStyle = '#2ecc71';
           ctx.font = 'bold 12px Inter, sans-serif';
           ctx.fillText('✓', x + 6, y + 16);
         }
 
-        // Mapping discovery animation pulse
+        // ==========================================
+        // PHASE 8: DANGEROUS TILE MARKING (RED) & VISUALS
+        // ==========================================
+        if (mapStatus === 2 || isTriggered) {
+          ctx.fillStyle = 'rgba(231, 76, 60, 0.35)';
+          ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = '#e74c3c';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+          // Specific trap visual indicators
+          if (tile === 5) {
+            // Spike Trap Triangles
+            ctx.fillStyle = '#ff6b6b';
+            ctx.beginPath();
+            ctx.moveTo(x + 12, y + 28);
+            ctx.lineTo(x + 16, y + 14);
+            ctx.lineTo(x + 20, y + 28);
+            ctx.moveTo(x + 22, y + 28);
+            ctx.lineTo(x + 26, y + 14);
+            ctx.lineTo(x + 30, y + 28);
+            ctx.fill();
+          } else if (tile === 6) {
+            // Collapsing Tile Pit
+            ctx.fillStyle = '#080404';
+            ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+          } else if (tile === 7) {
+            // Cracked Floor Warning
+            ctx.strokeStyle = '#ff6b6b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 8, y + 8);
+            ctx.lineTo(x + 20, y + 20);
+            ctx.lineTo(x + 32, y + 12);
+            ctx.moveTo(x + 20, y + 20);
+            ctx.lineTo(x + 14, y + 32);
+            ctx.stroke();
+          }
+
+          // Danger Symbol (!)
+          ctx.fillStyle = '#ff4d4d';
+          ctx.font = 'bold 13px Inter, sans-serif';
+          ctx.fillText('!', x + 6, y + 16);
+        }
+
+        // Mapping discovery pulse animation
         if (animPulse > 0) {
-          ctx.strokeStyle = `rgba(46, 204, 113, ${animPulse})`;
+          ctx.strokeStyle = mapStatus === 2 ? `rgba(231, 76, 60, ${animPulse})` : `rgba(46, 204, 113, ${animPulse})`;
           ctx.lineWidth = 3;
-          ctx.strokeRect(x - (1 - animPulse) * 10, y - (1 - animPulse) * 10, TILE_SIZE + (1 - animPulse) * 20, TILE_SIZE + (1 - animPulse) * 20);
+          ctx.strokeRect(x - (1 - animPulse) * 8, y - (1 - animPulse) * 8, TILE_SIZE + (1 - animPulse) * 16, TILE_SIZE + (1 - animPulse) * 16);
         }
 
         if (!inVision) {
@@ -502,6 +619,8 @@
     arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.75)');
     ctx.fillStyle = arenaVignette;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    ctx.restore();
   }
 
   function drawFog() {
@@ -556,7 +675,8 @@
   }
 
   function render(delta) {
-    time += delta * 0.001;
+    const dt = delta * 0.001;
+    time += dt;
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
     if (!gameStarted) {
@@ -565,16 +685,23 @@
       drawParticles();
       drawVignette();
     } else {
-      updatePlayer();
+      updatePlayer(dt);
       drawGameArena();
       drawParticles();
 
-      // UI HUD Header inside Canvas (Exploration & Instructions)
-      const explorationPercent = getExplorationPercentage();
+      // HUD Information (Exploration & Dangers)
+      const stats = getHUDStats();
       ctx.save();
       ctx.fillStyle = 'rgba(229, 195, 126, 0.95)';
       ctx.font = 'bold 13px Cinzel, Georgia, serif';
-      ctx.fillText(`SECTOR 01 // MAPPED: ${explorationPercent}%  |  [SPACE] MAP SAFE TILES`, 20, 30);
+      ctx.fillText(`SECTOR 01  |  MAPPED: ${stats.percent}%  |  TRAPS FOUND: ${stats.dangersDiscovered}/${stats.totalDangers}  |  [SPACE] SCAN`, 20, 30);
+
+      // Warning Alert Banner
+      if (warningTimer > 0) {
+        ctx.fillStyle = 'rgba(231, 76, 60, 0.9)';
+        ctx.font = 'bold 14px Inter, sans-serif';
+        ctx.fillText(`⚠ ${warningMessage}`, 20, 54);
+      }
       ctx.restore();
     }
   }
