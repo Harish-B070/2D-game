@@ -10,7 +10,39 @@
   let time = 0;
   let gameStarted = false;
 
-  // Golden Menu Particles System
+  // ==========================================
+  // PHASE 3: TILE MAP & 10-LEVEL CONFIGURATION
+  // ==========================================
+  const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
+  const COLS = 20;
+  const ROWS = 15;
+
+  // Legend: 0 = Wall/Ruin, 1 = Stone Floor/Pathway, 2 = Start Area, 3 = Exit Portal, 4 = Decorative Pillar
+  const levelsData = [
+    // Level 1
+    [
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,2,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,3,0],
+      [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
+      [0,1,0,4,1,1,1,1,4,0,4,1,1,1,1,4,0,1,1,0],
+      [0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0],
+      [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0],
+      [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
+      [0,4,1,1,1,4,0,1,1,1,1,1,0,4,1,1,1,4,1,0],
+      [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
+      [0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,0],
+      [0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0],
+      [0,1,1,4,1,1,1,1,4,0,4,1,1,1,1,4,1,1,1,0],
+      [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
+      [0,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+    ]
+    // Levels 2 to 10 can follow similar structure
+  ];
+
+  let currentLevelIndex = 0;
+
+  // Golden Menu Particles
   const menuParticles = [];
   for (let i = 0; i < 45; i++) {
     menuParticles.push({
@@ -103,6 +135,87 @@
     }
   }
 
+  // ==========================================
+  // PHASE 3: GAME ARENA & TILE MAP RENDERING
+  // ==========================================
+  function drawGameArena() {
+    // Dark stone dungeon floor background for the arena
+    ctx.fillStyle = '#0b0d0a';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    const map = levelsData[currentLevelIndex];
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const tile = map[r][c];
+        const x = c * TILE_SIZE;
+        const y = r * TILE_SIZE;
+
+        if (tile === 0) {
+          // Ancient Stone Walls
+          ctx.fillStyle = '#151914';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#232a21';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+
+          // Wall texture cracks/details
+          ctx.fillStyle = '#0f120e';
+          ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+        } 
+        else if (tile === 1 || tile === 2) {
+          // Stone Floors / Pathways / Start Area
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#1b2018' : '#171c15';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+          // Stone grid texture lines
+          ctx.strokeStyle = 'rgba(185, 154, 100, 0.08)';
+          ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+
+          if (tile === 2) {
+            // Starting Area Special Indicator (Subtle Bronze Glow)
+            ctx.fillStyle = 'rgba(185, 154, 100, 0.15)';
+            ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+          }
+        } 
+        else if (tile === 3) {
+          // Exit Location / Portal
+          ctx.fillStyle = '#1b2018';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+          // Glowing Exit Portal Effect
+          let portalPulse = (Math.sin(time * 4) + 1) / 2;
+          ctx.fillStyle = `rgba(229, 195, 126, ${0.3 + portalPulse * 0.4})`;
+          ctx.beginPath();
+          ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, TILE_SIZE / 3, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#ffdf73';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } 
+        else if (tile === 4) {
+          // Decorative Ancient Ruins / Pillars
+          ctx.fillStyle = '#1b2018';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+
+          ctx.fillStyle = '#2c3528';
+          ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+          ctx.strokeStyle = '#b99a64';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+        }
+      }
+    }
+
+    // Atmospheric Shadows & Lighting Vignette over Arena
+    const arenaVignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 150, WIDTH / 2, HEIGHT / 2, 450);
+    arenaVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
+    ctx.fillStyle = arenaVignette;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  }
+
   function drawFog() {
     ctx.save();
     ctx.globalAlpha = .075;
@@ -126,19 +239,21 @@
       ctx.fillRect(x, y, 1.5, 1.5);
     }
 
-    // Render Golden Menu Particles
-    menuParticles.forEach(p => {
-      p.y += p.speedY;
-      p.x += p.speedX;
-      if (p.y < 0) {
-        p.y = HEIGHT;
-        p.x = Math.random() * WIDTH;
-      }
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fillStyle = p.color;
-      ctx.fill();
-    });
+    // Render Golden Menu Particles (only when in menu)
+    if (!gameStarted) {
+      menuParticles.forEach(p => {
+        p.y += p.speedY;
+        p.x += p.speedX;
+        if (p.y < 0) {
+          p.y = HEIGHT;
+          p.x = Math.random() * WIDTH;
+        }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+      });
+    }
     ctx.restore();
   }
 
@@ -156,16 +271,23 @@
   function render(delta) {
     time += delta * 0.001;
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    drawBackground();
-    drawFog();
-    drawParticles();
-    drawVignette();
 
-    if (gameStarted) {
+    if (!gameStarted) {
+      // Menu Background Scene
+      drawBackground();
+      drawFog();
+      drawParticles();
+      drawVignette();
+    } else {
+      // Game Arena & Tile Map Scene (Phase 3)
+      drawGameArena();
+      drawParticles();
+
+      // UI HUD Header inside Canvas
       ctx.save();
-      ctx.fillStyle = 'rgba(229, 195, 126, 0.85)';
-      ctx.font = 'bold 14px Cinzel, Georgia, serif';
-      ctx.fillText('SECTOR 01 // MAPPING ACTIVE', 24, 34);
+      ctx.fillStyle = 'rgba(229, 195, 126, 0.9)';
+      ctx.font = 'bold 13px Cinzel, Georgia, serif';
+      ctx.fillText(`SECTOR 01 // MAPPING IN PROGRESS`, 20, 30);
       ctx.restore();
     }
   }
@@ -181,7 +303,7 @@
   requestAnimationFrame(gameLoop);
 
   // =========================================
-  // PHASE 2: MENU BUTTON CONTROLS
+  // PHASE 2 & 3: MENU BUTTON CONTROLS & TRANSITION
   // =========================================
   const startMenu = document.getElementById('start-menu');
   const playBtn = document.getElementById('play-btn');
@@ -198,7 +320,7 @@
     startMenu.style.opacity = '0';
     setTimeout(() => {
       startMenu.classList.add('hidden');
-      gameStarted = true;
+      gameStarted = true; // Transitions from menu to Game Arena tile map
     }, 500);
   });
 

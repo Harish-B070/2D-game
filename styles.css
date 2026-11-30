@@ -123,7 +123,7 @@ canvas {
 }
 
 /* =========================================
-   PHASE 2: START MENU & MODAL STYLES
+   PHASE 2 & 3: START MENU & MODAL STYLES
    ========================================= */
 
 .menu-screen {
@@ -244,8 +244,9 @@ canvas {
 .setting-item {
   margin-bottom: 22px;
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
+  gap: 15px;
   font-size: 14px;
   color: var(--cream);
 }
