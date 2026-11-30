@@ -25,6 +25,37 @@
       </div>
     </header>
 
+    <!-- Phase 10: Modern Game HUD Panel -->
+    <div id="game-hud" class="hud-panel hidden">
+      <div class="hud-group">
+        <span class="hud-label">LEVEL:</span> <span id="hud-level" class="hud-val">1 - The Ancient Corridor</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">TIME:</span> <span id="hud-timer" class="hud-val">00:00</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">MOVES:</span> <span id="hud-moves" class="hud-val">0</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">SCORE:</span> <span id="hud-score" class="hud-val">1000</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">HEALTH:</span> <span id="hud-health" class="hud-val">❤❤❤</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">MAPPED:</span> <span id="hud-mapped" class="hud-val">0%</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">STATUS:</span> <span id="hud-status" class="hud-val secure">SECURE</span>
+      </div>
+      <button id="pause-btn" class="hud-pause-btn">PAUSE</button>
+    </div>
+
+    <!-- Objective Banner -->
+    <div id="objective-banner" class="objective-banner hidden">
+      <strong>OBJECTIVE:</strong> <span id="objective-text">Scan nearby traps with [SPACE], draw routes with Right-Click, and navigate safely to the exit!</span>
+    </div>
+
     <section class="canvas-frame" aria-label="Ancient ruins game map">
       <canvas id="gameCanvas" width="800" height="600">
         Your browser does not support the canvas element.
@@ -45,10 +76,18 @@
         </div>
       </div>
 
+      <!-- Pause Menu Overlay -->
+      <div id="pause-menu" class="modal-panel hidden">
+        <h2>Game Paused</h2>
+        <p>Take a breath, explorer. Review your route strategy.</p>
+        <button class="menu-btn" id="resume-btn" style="margin-bottom: 12px; width: 100%;">Resume Game</button>
+        <button class="close-btn" data-target="pause-menu" style="width: 100%;">Quit to Menu</button>
+      </div>
+
       <!-- Instructions Panel -->
       <div id="instruction-panel" class="modal-panel hidden">
         <h2>Instructions</h2>
-        <p>Use <strong>Arrow Keys</strong> or <strong>WASD</strong> to navigate the ancient ruins. Avoid traps and map the territory before time runs out!</p>
+        <p>Use <strong>WASD</strong> or <strong>Arrow Keys</strong> to move.<br>Press <strong>[SPACE]</strong> or Left-Click to scan/map tiles.<br>Right-Click to draw safe routes. Avoid hidden traps!</p>
         <button class="close-btn" data-target="instruction-panel">Close</button>
       </div>
 
