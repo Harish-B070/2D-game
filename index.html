@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PUINS MAPPING — Adventure G0640</title>
+  <title>Ruins Mapping — Adventure G0640</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <div>
           <p class="eyebrow">EXPEDITION</p>
-          <h1>PUINS MAPPING</h1>
+          <h1>RUINS MAPPING</h1>
         </div>
       </div>
       <div class="status-block">
@@ -29,6 +29,45 @@
       <canvas id="gameCanvas" width="800" height="600">
         Your browser does not support the canvas element.
       </canvas>
+
+      <!-- Start Menu Overlay -->
+      <div id="start-menu" class="menu-screen">
+        <div class="title-container">
+          <h2 class="game-title">RUINS MAPPING</h2>
+          <p class="game-subtitle">ADVENTURE G0640</p>
+        </div>
+
+        <div class="button-group">
+          <button class="menu-btn" id="play-btn">Play Game</button>
+          <button class="menu-btn" id="instruction-btn">Instructions</button>
+          <button class="menu-btn" id="setting-btn">Settings</button>
+          <button class="menu-btn" id="credits-btn">Credits</button>
+        </div>
+      </div>
+
+      <!-- Instructions Panel -->
+      <div id="instruction-panel" class="modal-panel hidden">
+        <h2>Instructions</h2>
+        <p>Use <strong>Arrow Keys</strong> or <strong>WASD</strong> to navigate the ancient ruins. Avoid traps and map the territory before time runs out!</p>
+        <button class="close-btn" data-target="instruction-panel">Close</button>
+      </div>
+
+      <!-- Settings Panel -->
+      <div id="setting-panel" class="modal-panel hidden">
+        <h2>Settings</h2>
+        <div class="setting-item">
+          <label for="vol-slider">Audio Volume:</label>
+          <input id="vol-slider" type="range" min="0" max="100" value="80">
+        </div>
+        <button class="close-btn" data-target="setting-panel">Close</button>
+      </div>
+
+      <!-- Credits Panel -->
+      <div id="credits-panel" class="modal-panel hidden">
+        <h2>Credits</h2>
+        <p>Developed for World Record Attempt.<br><strong>Adventure G0640 Team</strong></p>
+        <button class="close-btn" data-target="credits-panel">Close</button>
+      </div>
     </section>
   </main>
 

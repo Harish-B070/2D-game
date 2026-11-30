@@ -3,6 +3,7 @@
   --ink: #080a09;
   --panel: #10140f;
   --bronze: #b99a64;
+  --gold-glow: #e5c37e;
   --cream: #eee7d4;
 }
 
@@ -104,12 +105,14 @@ h1 {
 }
 
 .canvas-frame {
+  position: relative;
   width: 100%;
   margin-top: clamp(10px, 1.5vw, 16px);
   border: 1px solid rgba(190, 168, 120, .24);
   background: #090b09;
   box-shadow: inset 0 0 32px rgba(0, 0, 0, .9);
   line-height: 0;
+  overflow: hidden;
 }
 
 canvas {
@@ -119,6 +122,170 @@ canvas {
   aspect-ratio: 4 / 3;
 }
 
+/* =========================================
+   PHASE 2: START MENU & MODAL STYLES
+   ========================================= */
+
+.menu-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: normal;
+  background: rgba(8, 10, 9, 0.72);
+  backdrop-filter: blur(3px);
+  transition: opacity 0.5s ease;
+  font-family: Cinzel, Georgia, serif;
+}
+
+.menu-screen.hidden {
+  display: none;
+}
+
+.title-container {
+  margin-bottom: clamp(20px, 4vh, 36px);
+  animation: fadeInDown 1s ease;
+}
+
+.game-title {
+  font-size: clamp(26px, 4vw, 46px);
+  color: var(--gold-glow);
+  text-transform: uppercase;
+  letter-spacing: .15em;
+  margin: 0;
+  text-shadow: 0 0 22px rgba(185, 154, 100, 0.7), 0 4px 12px rgba(0, 0, 0, 0.9);
+}
+
+.game-subtitle {
+  font-size: clamp(11px, 1.4vw, 15px);
+  color: var(--bronze);
+  letter-spacing: .35em;
+  margin-top: 8px;
+  font-weight: 700;
+}
+
+.button-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(260px, 75%);
+}
+
+.menu-btn {
+  padding: 13px 24px;
+  font-size: 14px;
+  font-family: Cinzel, Georgia, serif;
+  font-weight: 700;
+  color: #10140f;
+  background: linear-gradient(135deg, #d4af37 0%, #b99a64 100%);
+  border: 1px solid #ffdf73;
+  border-radius: 4px;
+  cursor: pointer;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+  box-shadow: 0 0 15px rgba(212, 175, 55, 0.35);
+  transition: all 0.25s ease;
+}
+
+.menu-btn:hover {
+  background: linear-gradient(135deg, #ffdf73 0%, #d4af37 100%);
+  box-shadow: 0 0 25px rgba(255, 223, 115, 0.8);
+  transform: translateY(-2px);
+}
+
+.menu-btn:active {
+  transform: translateY(1px);
+}
+
+/* Modal Panels */
+.modal-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 20;
+  width: 85%;
+  max-width: 420px;
+  padding: 28px;
+  line-height: normal;
+  background: rgba(16, 20, 15, 0.97);
+  border: 1px solid var(--bronze);
+  border-radius: 6px;
+  color: var(--cream);
+  text-align: center;
+  font-family: Inter, system-ui, sans-serif;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.95), inset 0 0 20px rgba(185, 154, 100, 0.15);
+  animation: zoomIn 0.25s ease;
+}
+
+.modal-panel.hidden {
+  display: none;
+}
+
+.modal-panel h2 {
+  font-family: Cinzel, Georgia, serif;
+  color: var(--gold-glow);
+  margin: 0 0 16px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+
+.modal-panel p {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 0 0 22px;
+  color: #c5c2b2;
+}
+
+.setting-item {
+  margin-bottom: 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  color: var(--cream);
+}
+
+.setting-item input[type="range"] {
+  accent-color: var(--bronze);
+  cursor: pointer;
+}
+
+.close-btn {
+  padding: 9px 24px;
+  background: transparent;
+  border: 1px solid var(--bronze);
+  color: var(--gold-glow);
+  font-family: Cinzel, Georgia, serif;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.25s ease;
+}
+
+.close-btn:hover {
+  background: var(--bronze);
+  color: #080a09;
+}
+
+/* Animations */
+@keyframes fadeInDown {
+  from { opacity: 0; transform: translateY(-20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes zoomIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.92); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Mobile Responsive */
 @media (max-width: 600px) {
   .game-shell { width: 100vw; min-height: 100vh; margin: 0; padding: 8px; border-left: 0; border-right: 0; }
   .topbar { height: 68px; }

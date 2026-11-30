@@ -8,6 +8,20 @@
   canvas.height = HEIGHT;
 
   let time = 0;
+  let gameStarted = false;
+
+  // Golden Menu Particles System
+  const menuParticles = [];
+  for (let i = 0; i < 45; i++) {
+    menuParticles.push({
+      x: Math.random() * WIDTH,
+      y: Math.random() * HEIGHT,
+      radius: Math.random() * 2 + 0.8,
+      color: Math.random() > 0.4 ? 'rgba(229, 195, 126, 0.65)' : 'rgba(185, 154, 100, 0.4)',
+      speedY: -(Math.random() * 0.45 + 0.15),
+      speedX: (Math.random() - 0.5) * 0.25
+    });
+  }
 
   function drawBackground() {
     const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT);
@@ -111,6 +125,20 @@
       ctx.fillStyle = '#d8cf9f';
       ctx.fillRect(x, y, 1.5, 1.5);
     }
+
+    // Render Golden Menu Particles
+    menuParticles.forEach(p => {
+      p.y += p.speedY;
+      p.x += p.speedX;
+      if (p.y < 0) {
+        p.y = HEIGHT;
+        p.x = Math.random() * WIDTH;
+      }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+    });
     ctx.restore();
   }
 
@@ -132,6 +160,14 @@
     drawFog();
     drawParticles();
     drawVignette();
+
+    if (gameStarted) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(229, 195, 126, 0.85)';
+      ctx.font = 'bold 14px Cinzel, Georgia, serif';
+      ctx.fillText('SECTOR 01 // MAPPING ACTIVE', 24, 34);
+      ctx.restore();
+    }
   }
 
   let previous = 0;
@@ -143,4 +179,45 @@
   }
 
   requestAnimationFrame(gameLoop);
+
+  // =========================================
+  // PHASE 2: MENU BUTTON CONTROLS
+  // =========================================
+  const startMenu = document.getElementById('start-menu');
+  const playBtn = document.getElementById('play-btn');
+  const instructionBtn = document.getElementById('instruction-btn');
+  const settingBtn = document.getElementById('setting-btn');
+  const creditsBtn = document.getElementById('credits-btn');
+
+  const instructionPanel = document.getElementById('instruction-panel');
+  const settingPanel = document.getElementById('setting-panel');
+  const creditsPanel = document.getElementById('credits-panel');
+  const closeBtns = document.querySelectorAll('.close-btn');
+
+  playBtn.addEventListener('click', () => {
+    startMenu.style.opacity = '0';
+    setTimeout(() => {
+      startMenu.classList.add('hidden');
+      gameStarted = true;
+    }, 500);
+  });
+
+  instructionBtn.addEventListener('click', () => {
+    instructionPanel.classList.remove('hidden');
+  });
+
+  settingBtn.addEventListener('click', () => {
+    settingPanel.classList.remove('hidden');
+  });
+
+  creditsBtn.addEventListener('click', () => {
+    creditsPanel.classList.remove('hidden');
+  });
+
+  closeBtns.forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const targetId = e.target.getAttribute('data-target');
+      document.getElementById(targetId).classList.add('hidden');
+    });
+  });
 })();
