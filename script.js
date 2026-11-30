@@ -14,7 +14,7 @@
   let warningTimer = 0;
 
   // ==========================================
-  // PHASE 3 - 8: TILE MAP, SAFE & DANGEROUS TILES
+  // PHASE 3 - 9: TILE MAP, TRAPS & ROUTE SYSTEM
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
@@ -49,14 +49,24 @@
   // 0 = Unmapped, 1 = Safe (Green), 2 = Danger (Red)
   let mappedStatusGrid = [];
   let mappingAnimations = [];
-  // Tracks triggered/activated traps
   let activatedTrapsGrid = [];
+
+  // ==========================================
+  // PHASE 9: SAFE-ROUTE MARKING STATE
+  // ==========================================
+  let plannedRoute = []; // Array of {row, col} objects
+  let isDrawingRoute = false;
+
+  // Clear Route Button UI Coordinates inside Canvas
+  const clearBtnRect = { x: WIDTH - 135, y: 12, w: 118, h: 26 };
 
   function initGrids() {
     exploredGrid = [];
     mappedStatusGrid = [];
     mappingAnimations = [];
     activatedTrapsGrid = [];
+    plannedRoute = [];
+
     for (let r = 0; r < ROWS; r++) {
       let expRow = [];
       let statusRow = [];
@@ -101,31 +111,148 @@
       triggerTileMapping();
       e.preventDefault();
     }
+
+    // 'C' key to clear planned route
+    if (e.key.toLowerCase() === 'c' && gameStarted) {
+      clearPlannedRoute();
+    }
   });
 
   window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
   });
 
-  canvas.addEventListener('click', (e) => {
-    if (!gameStarted) return;
+  // Prevent browser context menu on right-click inside canvas so right-click can draw routes
+  canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+  });
+
+  function getCanvasCoords(e) {
     const rect = canvas.getBoundingClientRect();
     const scaleX = WIDTH / canvas.clientWidth;
     const scaleY = HEIGHT / canvas.clientHeight;
-    const targetCanvasX = (e.clientX - rect.left) * scaleX;
-    const targetCanvasY = (e.clientY - rect.top) * scaleY;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
 
-    const targetCol = Math.floor(targetCanvasX / TILE_SIZE);
-    const targetRow = Math.floor(targetCanvasY / TILE_SIZE);
+  // Mouse Down: Handle Clear Button, Left-Click Scan, Right-Click/Shift-Click Route Marking
+  canvas.addEventListener('mousedown', (e) => {
+    if (!gameStarted) return;
+    const pos = getCanvasCoords(e);
 
-    const pCol = Math.floor(player.x / TILE_SIZE);
-    const pRow = Math.floor(player.y / TILE_SIZE);
+    // Check Clear Route Button Click
+    if (
+      pos.x >= clearBtnRect.x &&
+      pos.x <= clearBtnRect.x + clearBtnRect.w &&
+      pos.y >= clearBtnRect.y &&
+      pos.y <= clearBtnRect.y + clearBtnRect.h
+    ) {
+      clearPlannedRoute();
+      return;
+    }
 
-    const dist = Math.sqrt((targetCol - pCol) ** 2 + (targetRow - pRow) ** 2);
-    if (dist <= player.mappingRange) {
-      inspectAndMapTile(targetRow, targetCol);
+    const targetCol = Math.floor(pos.x / TILE_SIZE);
+    const targetRow = Math.floor(pos.y / TILE_SIZE);
+
+    // Right Click (button === 2) or Shift + Left Click -> Toggle/Draw Route
+    if (e.button === 2 || e.shiftKey) {
+      isDrawingRoute = true;
+      toggleRouteTile(targetRow, targetCol);
+    } else if (e.button === 0) {
+      // Left Click -> Inspect/Map nearby tile
+      const pCol = Math.floor(player.x / TILE_SIZE);
+      const pRow = Math.floor(player.y / TILE_SIZE);
+      const dist = Math.sqrt((targetCol - pCol) ** 2 + (targetRow - pRow) ** 2);
+      if (dist <= player.mappingRange) {
+        inspectAndMapTile(targetRow, targetCol);
+      }
     }
   });
+
+  // Allow dragging mouse while holding right-click / shift to draw continuous routes
+  canvas.addEventListener('mousemove', (e) => {
+    if (!gameStarted || !isDrawingRoute) return;
+    const pos = getCanvasCoords(e);
+    const targetCol = Math.floor(pos.x / TILE_SIZE);
+    const targetRow = Math.floor(pos.y / TILE_SIZE);
+    addRouteTile(targetRow, targetCol);
+  });
+
+  window.addEventListener('mouseup', () => {
+    isDrawingRoute = false;
+  });
+
+  // ==========================================
+  // ROUTE MANAGEMENT & VALIDATION FUNCTIONS
+  // ==========================================
+  function toggleRouteTile(row, col) {
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
+    const map = levelsData[currentLevelIndex];
+    const tile = map[row][col];
+
+    // Cannot mark walls or pillars in route
+    if (tile === 0 || tile === 4) {
+      triggerWarning("CANNOT ROUTE THROUGH WALLS!");
+      return;
+    }
+
+    const existingIndex = plannedRoute.findIndex(pt => pt.row === row && pt.col === col);
+    if (existingIndex !== -1) {
+      // Remove tile if already marked
+      plannedRoute.splice(existingIndex, 1);
+    } else {
+      plannedRoute.push({ row, col });
+      evaluateRouteFeedback();
+    }
+  }
+
+  function addRouteTile(row, col) {
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
+    const map = levelsData[currentLevelIndex];
+    const tile = map[row][col];
+    if (tile === 0 || tile === 4) return;
+
+    const exists = plannedRoute.some(pt => pt.row === row && pt.col === col);
+    if (!exists) {
+      plannedRoute.push({ row, col });
+      evaluateRouteFeedback();
+    }
+  }
+
+  function clearPlannedRoute() {
+    plannedRoute = [];
+    triggerWarning("PLANNED ROUTE CLEARED");
+  }
+
+  function evaluateRouteStatus() {
+    const map = levelsData[currentLevelIndex];
+    let reachesExit = false;
+    let passesKnownDanger = false;
+
+    for (let pt of plannedRoute) {
+      const tile = map[pt.row][pt.col];
+      if (tile === 3) {
+        reachesExit = true;
+      }
+      // Check if tile is a known danger (mapped red or triggered)
+      if (mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1) {
+        passesKnownDanger = true;
+      }
+    }
+
+    return { reachesExit, passesKnownDanger };
+  }
+
+  function evaluateRouteFeedback() {
+    const status = evaluateRouteStatus();
+    if (status.passesKnownDanger) {
+      triggerWarning("WARNING: ROUTE CROSSES KNOWN DANGER!");
+    } else if (status.reachesExit) {
+      triggerWarning("SUCCESS: ROUTE REACHES EXIT!");
+    }
+  }
 
   function isDangerousTileType(tile) {
     return tile === 5 || tile === 6 || tile === 7;
@@ -151,7 +278,7 @@
       const map = levelsData[currentLevelIndex];
       const tile = map[row][col];
 
-      if (tile === 0 || tile === 4) return; // Ignore walls/pillars
+      if (tile === 0 || tile === 4) return;
 
       if (isDangerousTileType(tile)) {
         mappedStatusGrid[row][col] = 2; // Danger (Red)
@@ -166,7 +293,7 @@
 
   function triggerWarning(msg) {
     warningMessage = msg;
-    warningTimer = 2.0; // seconds
+    warningTimer = 2.2;
   }
 
   function isSolidTile(row, col) {
@@ -193,7 +320,6 @@
     return false;
   }
 
-  // Check if player stepped onto an active danger trap
   function checkTrapActivation() {
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
@@ -202,7 +328,6 @@
     if (pRow >= 0 && pRow < ROWS && pCol >= 0 && pCol < COLS) {
       const tile = map[pRow][pCol];
       if (isDangerousTileType(tile)) {
-        // Reveal & Activate Trap
         mappedStatusGrid[pRow][pCol] = 2;
         activatedTrapsGrid[pRow][pCol] = 1;
         mappingAnimations[pRow][pCol] = 1.0;
@@ -215,7 +340,6 @@
 
         triggerWarning(`${trapName} TRIGGERED! RETURNING TO START...`);
 
-        // Reset player back to spawn
         player.x = SPAWN_X;
         player.y = SPAWN_Y;
       }
@@ -264,10 +388,8 @@
       player.animTimer += 0.15;
     }
 
-    // Check trap activation
     checkTrapActivation();
 
-    // Reveal Fog of War tiles
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
     const vRadius = player.visionRadius;
@@ -281,7 +403,6 @@
       }
     }
 
-    // Decay mapping animation pulses
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         if (mappingAnimations[r][c] > 0) {
@@ -445,6 +566,53 @@
     ctx.restore();
   }
 
+  function drawPlannedRoute() {
+    if (plannedRoute.length === 0) return;
+
+    ctx.save();
+    const status = evaluateRouteStatus();
+
+    // Draw individual blue/cyan route tile markers
+    plannedRoute.forEach((pt, index) => {
+      const x = pt.col * TILE_SIZE;
+      const y = pt.row * TILE_SIZE;
+      const isDangerTile = mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1;
+
+      // Cyan fill for route tile
+      ctx.fillStyle = isDangerTile ? 'rgba(231, 76, 60, 0.4)' : 'rgba(0, 210, 255, 0.25)';
+      ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+
+      ctx.strokeStyle = isDangerTile ? '#ff4d4d' : '#00e5ff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
+
+      // Waypoint node dot
+      ctx.fillStyle = isDangerTile ? '#ff4d4d' : '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Draw connecting cyan path line between sequential waypoints
+    if (plannedRoute.length > 1) {
+      ctx.beginPath();
+      ctx.strokeStyle = status.passesKnownDanger ? 'rgba(255, 77, 77, 0.85)' : 'rgba(0, 229, 255, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 5]);
+
+      plannedRoute.forEach((pt, idx) => {
+        const cx = pt.col * TILE_SIZE + TILE_SIZE / 2;
+        const cy = pt.row * TILE_SIZE + TILE_SIZE / 2;
+        if (idx === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
   function drawGameArena() {
     ctx.save();
     if (screenShake > 0) {
@@ -464,7 +632,7 @@
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
         const isExplored = exploredGrid[r][c] === 1;
-        const mapStatus = mappedStatusGrid[r][c]; // 0 = Unmapped, 1 = Safe, 2 = Danger
+        const mapStatus = mappedStatusGrid[r][c];
         const animPulse = mappingAnimations[r][c];
         const isTriggered = activatedTrapsGrid[r][c] === 1;
 
@@ -479,7 +647,6 @@
           continue;
         }
 
-        // Base tile appearance
         if (tile === 0) {
           ctx.fillStyle = inVision ? '#151914' : '#0d100e';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -491,7 +658,6 @@
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
         } 
         else if (tile === 1 || tile === 2 || isDangerousTileType(tile)) {
-          // Dangerous tiles look like normal stone floor until mapped or triggered!
           ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#1b2018' : '#171c15') : '#111410';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
@@ -503,7 +669,6 @@
             ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
           }
 
-          // Subtle crack lines on Cracked Floor tiles (Tile 7) even before mapping
           if (tile === 7 && inVision) {
             ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
             ctx.beginPath();
@@ -538,9 +703,7 @@
           ctx.strokeRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
         }
 
-        // ==========================================
-        // SAFE TILE MARKING (GREEN)
-        // ==========================================
+        // Safe Tile Marking (Green)
         if (mapStatus === 1) {
           ctx.fillStyle = 'rgba(46, 204, 113, 0.25)';
           ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -553,9 +716,7 @@
           ctx.fillText('✓', x + 6, y + 16);
         }
 
-        // ==========================================
-        // PHASE 8: DANGEROUS TILE MARKING (RED) & VISUALS
-        // ==========================================
+        // Dangerous Tile Marking (Red)
         if (mapStatus === 2 || isTriggered) {
           ctx.fillStyle = 'rgba(231, 76, 60, 0.35)';
           ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -563,9 +724,7 @@
           ctx.lineWidth = 2;
           ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
 
-          // Specific trap visual indicators
           if (tile === 5) {
-            // Spike Trap Triangles
             ctx.fillStyle = '#ff6b6b';
             ctx.beginPath();
             ctx.moveTo(x + 12, y + 28);
@@ -576,11 +735,9 @@
             ctx.lineTo(x + 30, y + 28);
             ctx.fill();
           } else if (tile === 6) {
-            // Collapsing Tile Pit
             ctx.fillStyle = '#080404';
             ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
           } else if (tile === 7) {
-            // Cracked Floor Warning
             ctx.strokeStyle = '#ff6b6b';
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -592,13 +749,11 @@
             ctx.stroke();
           }
 
-          // Danger Symbol (!)
           ctx.fillStyle = '#ff4d4d';
           ctx.font = 'bold 13px Inter, sans-serif';
           ctx.fillText('!', x + 6, y + 16);
         }
 
-        // Mapping discovery pulse animation
         if (animPulse > 0) {
           ctx.strokeStyle = mapStatus === 2 ? `rgba(231, 76, 60, ${animPulse})` : `rgba(46, 204, 113, ${animPulse})`;
           ctx.lineWidth = 3;
@@ -611,6 +766,9 @@
         }
       }
     }
+
+    // Render Safe-Route Markings (Phase 9)
+    drawPlannedRoute();
 
     drawPlayer();
 
@@ -689,19 +847,47 @@
       drawGameArena();
       drawParticles();
 
-      // HUD Information (Exploration & Dangers)
+      // HUD Information
       const stats = getHUDStats();
+      const routeStatus = evaluateRouteStatus();
+
       ctx.save();
       ctx.fillStyle = 'rgba(229, 195, 126, 0.95)';
-      ctx.font = 'bold 13px Cinzel, Georgia, serif';
-      ctx.fillText(`SECTOR 01  |  MAPPED: ${stats.percent}%  |  TRAPS FOUND: ${stats.dangersDiscovered}/${stats.totalDangers}  |  [SPACE] SCAN`, 20, 30);
+      ctx.font = 'bold 12px Cinzel, Georgia, serif';
+      ctx.fillText(`MAPPED: ${stats.percent}%  |  TRAPS: ${stats.dangersDiscovered}/${stats.totalDangers}  |  [SPACE] SCAN  |  [RIGHT-CLICK] ROUTE`, 18, 28);
+
+      // Route Status Feedback
+      if (plannedRoute.length > 0) {
+        if (routeStatus.passesKnownDanger) {
+          ctx.fillStyle = '#ff4d4d';
+          ctx.fillText(`ROUTE STATUS: UNSAFE (DANGER IN PATH)`, 18, 50);
+        } else if (routeStatus.reachesExit) {
+          ctx.fillStyle = '#2ecc71';
+          ctx.fillText(`ROUTE STATUS: PATH TO EXIT VERIFIED!`, 18, 50);
+        } else {
+          ctx.fillStyle = '#00e5ff';
+          ctx.fillText(`ROUTE STATUS: ${plannedRoute.length} TILES MARKED`, 18, 50);
+        }
+      }
 
       // Warning Alert Banner
       if (warningTimer > 0) {
-        ctx.fillStyle = 'rgba(231, 76, 60, 0.9)';
-        ctx.font = 'bold 14px Inter, sans-serif';
-        ctx.fillText(`⚠ ${warningMessage}`, 20, 54);
+        ctx.fillStyle = '#ffdf73';
+        ctx.font = 'bold 13px Inter, sans-serif';
+        ctx.fillText(`⚡ ${warningMessage}`, 18, 72);
       }
+
+      // Draw Clear Route Button in Top Right of Canvas
+      ctx.fillStyle = 'rgba(16, 20, 15, 0.9)';
+      ctx.fillRect(clearBtnRect.x, clearBtnRect.y, clearBtnRect.w, clearBtnRect.h);
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(clearBtnRect.x, clearBtnRect.y, clearBtnRect.w, clearBtnRect.h);
+
+      ctx.fillStyle = '#00e5ff';
+      ctx.font = 'bold 11px Cinzel, Georgia, serif';
+      ctx.fillText('CLEAR ROUTE [C]', clearBtnRect.x + 11, clearBtnRect.y + 17);
+
       ctx.restore();
     }
   }
