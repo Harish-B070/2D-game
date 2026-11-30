@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Ruins Mapping — Adventure G0640</title>
+  <title>Ruins Mapping — Level 1: The Awakening</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -28,7 +28,10 @@
     <!-- Phase 10: Modern Game HUD Panel -->
     <div id="game-hud" class="hud-panel hidden">
       <div class="hud-group">
-        <span class="hud-label">LEVEL:</span> <span id="hud-level" class="hud-val">1 - The Ancient Corridor</span>
+        <span class="hud-label">LEVEL:</span> <span id="hud-level" class="hud-val">1 - The Awakening</span>
+      </div>
+      <div class="hud-group">
+        <span class="hud-label">DIFFICULTY:</span> <span id="hud-difficulty" class="hud-val">EASY</span>
       </div>
       <div class="hud-group">
         <span class="hud-label">TIME:</span> <span id="hud-timer" class="hud-val">00:00</span>
@@ -53,10 +56,10 @@
 
     <!-- Objective Banner -->
     <div id="objective-banner" class="objective-banner hidden">
-      <strong>OBJECTIVE:</strong> <span id="objective-text">Scan nearby traps with [SPACE], draw routes with Right-Click, and navigate safely to the exit!</span>
+      <strong>OBJECTIVE:</strong> <span id="objective-text">Explore the ruin, map nearby tiles, mark a safe route, and reach the glowing exit.</span>
     </div>
 
-    <section class="canvas-frame" aria-label="Ancient ruins game map">
+    <section class="canvas-frame" aria-label="The Awakening beginner ruins map">
       <canvas id="gameCanvas" width="800" height="600">
         Your browser does not support the canvas element.
       </canvas>
@@ -65,7 +68,7 @@
       <div id="start-menu" class="menu-screen">
         <div class="title-container">
           <h2 class="game-title">RUINS MAPPING</h2>
-          <p class="game-subtitle">ADVENTURE G0640</p>
+          <p class="game-subtitle">LEVEL 1 · THE AWAKENING · EASY</p>
         </div>
 
         <div class="button-group">
@@ -106,6 +109,27 @@
         <h2>Credits</h2>
         <p>Developed for World Record Attempt.<br><strong>Adventure G0640 Team</strong></p>
         <button class="close-btn" data-target="credits-panel">Close</button>
+      </div>
+
+      <div id="tutorial-panel" class="modal-panel tutorial-panel hidden" role="dialog" aria-modal="true" aria-labelledby="tutorial-title">
+        <p id="tutorial-step" class="tutorial-step"></p>
+        <h2 id="tutorial-title"></h2>
+        <p id="tutorial-text"></p>
+        <div class="tutorial-actions">
+          <button id="tutorial-back-btn" class="close-btn">Back</button>
+          <button id="tutorial-next-btn" class="menu-btn">Next</button>
+          <button id="tutorial-skip-btn" class="close-btn">Skip tutorial</button>
+        </div>
+      </div>
+
+      <div id="level-complete-panel" class="modal-panel level-complete-panel hidden" role="dialog" aria-modal="true" aria-labelledby="complete-title">
+        <p class="tutorial-step">EXPEDITION COMPLETE</p>
+        <h2 id="complete-title">The Awakening</h2>
+        <p>You found the exit and mapped your first ruin. Well done, explorer!</p>
+        <div class="tutorial-actions">
+          <button id="replay-btn" class="menu-btn">Play Again</button>
+          <button id="complete-menu-btn" class="close-btn">Main Menu</button>
+        </div>
       </div>
     </section>
   </main>

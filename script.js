@@ -13,6 +13,7 @@
   let screenShake = 0;
   let warningMessage = "";
   let warningTimer = 0;
+  let levelComplete = false;
 
   let levelTimer = 0;
   let moveCount = 0;
@@ -23,26 +24,23 @@
   const COLS = 20;
   const ROWS = 15;
 
+  function createAwakeningMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const safePath = [
+      [5, 5, 2], [5, 6, 1], [5, 7, 1], [5, 8, 1], [5, 9, 1],
+      [6, 9, 1], [7, 9, 1], [7, 10, 1], [7, 11, 1], [7, 12, 1], [7, 13, 3]
+    ];
+    safePath.forEach(([row, col, tile]) => { map[row][col] = tile; });
+    map[6][7] = 5;
+    map[6][11] = 6;
+    return map;
+  }
+
   const levelsData = [
     {
-      name: "1 - The Ancient Corridor",
-      map: [
-        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-        [0,2,1,5,1,0,1,1,6,1,1,1,1,0,1,7,1,1,3,0],
-        [0,1,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
-        [0,1,0,4,1,1,1,1,4,0,4,1,1,1,1,4,0,1,1,0],
-        [0,6,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,5,0],
-        [0,1,1,1,7,1,1,1,1,0,1,1,1,1,6,1,1,1,1,0],
-        [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
-        [0,4,1,1,1,4,0,1,5,1,1,1,0,4,1,1,1,4,1,0],
-        [0,0,0,1,0,0,0,0,1,0,1,0,0,0,0,1,0,0,0,0],
-        [0,1,1,1,1,6,1,1,1,0,1,1,7,1,1,1,1,1,1,0],
-        [0,1,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0],
-        [0,1,1,4,1,1,1,1,4,0,4,1,1,1,1,4,1,5,1,0],
-        [0,5,0,0,1,0,1,0,0,0,0,0,1,0,1,0,0,0,1,0],
-        [0,1,1,1,1,0,1,1,1,7,1,1,1,0,1,1,1,1,1,0],
-        [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
-      ]
+      name: "1 - The Awakening",
+      difficulty: "EASY",
+      map: createAwakeningMap()
     }
   ];
 
@@ -79,8 +77,8 @@
   }
   initGrids();
 
-  const SPAWN_X = 60;
-  const SPAWN_Y = 60;
+  const SPAWN_X = 220;
+  const SPAWN_Y = 220;
 
   const player = {
     x: SPAWN_X,
@@ -95,6 +93,46 @@
     visionRadius: 3.5,
     mappingRange: 2.3
   };
+
+  function revealStartingArea() {
+    const startCol = Math.floor(SPAWN_X / TILE_SIZE);
+    const startRow = Math.floor(SPAWN_Y / TILE_SIZE);
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (Math.hypot(col - startCol, row - startRow) <= player.visionRadius) {
+          exploredGrid[row][col] = 1;
+        }
+      }
+    }
+  }
+  revealStartingArea();
+
+  const tutorialSteps = [
+    {
+      title: "Welcome, Explorer",
+      text: "This is a small beginner ruin. Find the glowing exit and avoid the hidden danger tiles. You can dismiss this guide at any time."
+    },
+    {
+      title: "Movement",
+      text: "Move through the ruins with W, A, S, D or the Arrow Keys. The starting chamber is safe, so take a moment to get comfortable."
+    },
+    {
+      title: "Explore",
+      text: "Walk into the dim passages to reveal nearby tiles. Unexplored areas stay hidden until you get close."
+    },
+    {
+      title: "Map and Scan",
+      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Green marks safe ground; red warns you about a detected danger."
+    },
+    {
+      title: "Mark a Safe Route",
+      text: "Right-click and drag across walkable tiles to mark your route. Shift-click also adds a tile. Press C or use Clear Route to erase it."
+    },
+    {
+      title: "Reach the Exit",
+      text: "Follow the passage east, turn south, then head east to the clearly marked EXIT. Step onto it to complete Level 1."
+    }
+  ];
 
   const keys = {};
   window.addEventListener('keydown', (e) => {
@@ -262,8 +300,14 @@
     }
   }
 
+  function completeLevel() {
+    levelComplete = true;
+    isPaused = true;
+    document.getElementById('level-complete-panel').classList.remove('hidden');
+  }
+
   function updatePlayer(dt) {
-    if (!gameStarted || isPaused) return;
+    if (!gameStarted || isPaused || levelComplete) return;
     if (screenShake > 0) screenShake -= 1;
     if (warningTimer > 0) warningTimer -= dt;
     levelTimer += dt;
@@ -288,6 +332,11 @@
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
+    if (levelsData[currentLevelIndex].map[pRow][pCol] === 3) {
+      completeLevel();
+      return;
+    }
+
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= player.visionRadius) exploredGrid[r][c] = 1;
@@ -338,6 +387,8 @@
     const mins = String(Math.floor(levelTimer / 60)).padStart(2, '0');
     const secs = String(Math.floor(levelTimer % 60)).padStart(2, '0');
 
+    document.getElementById('hud-level').textContent = levelsData[currentLevelIndex].name;
+    document.getElementById('hud-difficulty').textContent = levelsData[currentLevelIndex].difficulty;
     document.getElementById('hud-timer').textContent = `${mins}:${secs}`;
     document.getElementById('hud-moves').textContent = moveCount;
     document.getElementById('hud-score').textContent = playerScore;
@@ -425,7 +476,7 @@
         const distToPlayer = Math.sqrt((c - player.x / TILE_SIZE) ** 2 + (r - player.y / TILE_SIZE) ** 2);
         const inVision = distToPlayer <= player.visionRadius;
 
-        if (!isExplored) {
+        if (!isExplored && tile !== 3) {
           ctx.fillStyle = '#040504'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           continue;
         }
@@ -440,8 +491,16 @@
           ctx.strokeStyle = 'rgba(185, 154, 100, 0.06)'; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
         } else if (tile === 3) {
           ctx.fillStyle = '#1b2018'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = `rgba(229, 195, 126, 0.6)`;
-          ctx.beginPath(); ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, TILE_SIZE / 3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(229, 195, 126, 0.78)';
+          ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+          ctx.strokeStyle = '#ffdf73';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+          ctx.fillStyle = '#10140f';
+          ctx.font = 'bold 8px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('EXIT', x + TILE_SIZE / 2, y + 23);
+          ctx.textAlign = 'start';
         } else if (tile === 4) {
           ctx.fillStyle = inVision ? '#1b2018' : '#121610'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.fillStyle = inVision ? '#2c3528' : '#1a2118'; ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
@@ -527,31 +586,133 @@
   const instructionPanel = document.getElementById('instruction-panel');
   const settingPanel = document.getElementById('setting-panel');
   const creditsPanel = document.getElementById('credits-panel');
-  const closeBtns = document.querySelectorAll('.close-btn');
+  const tutorialPanel = document.getElementById('tutorial-panel');
+  const tutorialStepLabel = document.getElementById('tutorial-step');
+  const tutorialTitle = document.getElementById('tutorial-title');
+  const tutorialText = document.getElementById('tutorial-text');
+  const tutorialBackBtn = document.getElementById('tutorial-back-btn');
+  const tutorialNextBtn = document.getElementById('tutorial-next-btn');
+  const tutorialSkipBtn = document.getElementById('tutorial-skip-btn');
+  const completePanel = document.getElementById('level-complete-panel');
+  const closeBtns = document.querySelectorAll('.close-btn[data-target]');
+  let tutorialIndex = 0;
 
-  playBtn.addEventListener('click', () => {
-    startMenu.style.opacity = '0';
-    setTimeout(() => {
+  function clearPressedKeys() {
+    Object.keys(keys).forEach(key => { keys[key] = false; });
+  }
+
+  function resetLevel() {
+    gameStarted = false;
+    isPaused = false;
+    levelComplete = false;
+    levelTimer = 0;
+    moveCount = 0;
+    playerScore = 1000;
+    playerHealth = 3;
+    screenShake = 0;
+    warningMessage = "";
+    warningTimer = 0;
+    player.x = SPAWN_X;
+    player.y = SPAWN_Y;
+    isDrawingRoute = false;
+    tutorialIndex = 0;
+    clearPressedKeys();
+    initGrids();
+    revealStartingArea();
+    tutorialPanel.classList.add('hidden');
+    completePanel.classList.add('hidden');
+    pauseMenu.classList.add('hidden');
+    instructionPanel.classList.add('hidden');
+    settingPanel.classList.add('hidden');
+    creditsPanel.classList.add('hidden');
+  }
+
+  function renderTutorialStep() {
+    const step = tutorialSteps[tutorialIndex];
+    tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
+    tutorialTitle.textContent = step.title;
+    tutorialText.textContent = step.text;
+    tutorialBackBtn.disabled = tutorialIndex === 0;
+    tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
+  }
+
+  function dismissTutorial() {
+    tutorialPanel.classList.add('hidden');
+    isPaused = false;
+    clearPressedKeys();
+  }
+
+  function startGame(withMenuTransition) {
+    resetLevel();
+    startMenu.style.opacity = withMenuTransition ? '0' : '1';
+    const showGame = () => {
       startMenu.classList.add('hidden');
       gameStarted = true;
-    }, 500);
-  });
+      isPaused = true;
+      renderTutorialStep();
+      tutorialPanel.classList.remove('hidden');
+    };
 
-  pauseBtn.addEventListener('click', () => { isPaused = true; pauseMenu.classList.remove('hidden'); });
-  resumeBtn.addEventListener('click', () => { isPaused = false; pauseMenu.classList.add('hidden'); });
+    if (withMenuTransition) {
+      window.setTimeout(showGame, 500);
+    } else {
+      showGame();
+    }
+  }
+
+  function returnToMenu() {
+    resetLevel();
+    startMenu.style.opacity = '1';
+    startMenu.classList.remove('hidden');
+  }
+
+  playBtn.addEventListener('click', () => { startGame(true); });
+
+  pauseBtn.addEventListener('click', () => {
+    isPaused = true;
+    clearPressedKeys();
+    pauseMenu.classList.remove('hidden');
+  });
+  resumeBtn.addEventListener('click', () => {
+    isPaused = false;
+    clearPressedKeys();
+    pauseMenu.classList.add('hidden');
+  });
   instructionBtn.addEventListener('click', () => { instructionPanel.classList.remove('hidden'); });
   settingBtn.addEventListener('click', () => { settingPanel.classList.remove('hidden'); });
   creditsBtn.addEventListener('click', () => { creditsPanel.classList.remove('hidden'); });
 
+  tutorialBackBtn.addEventListener('click', () => {
+    if (tutorialIndex > 0) {
+      tutorialIndex--;
+      renderTutorialStep();
+    }
+  });
+  tutorialNextBtn.addEventListener('click', () => {
+    if (tutorialIndex < tutorialSteps.length - 1) {
+      tutorialIndex++;
+      renderTutorialStep();
+    } else {
+      dismissTutorial();
+    }
+  });
+  tutorialSkipBtn.addEventListener('click', dismissTutorial);
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !tutorialPanel.classList.contains('hidden')) {
+      dismissTutorial();
+    }
+  });
+
   closeBtns.forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      const targetId = e.target.getAttribute('data-target');
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-target');
       document.getElementById(targetId).classList.add('hidden');
       if (targetId === 'pause-menu') {
-        isPaused = false;
-        gameStarted = false;
-        startMenu.classList.remove('hidden');
+        returnToMenu();
       }
     });
   });
+
+  document.getElementById('replay-btn').addEventListener('click', () => { startGame(false); });
+  document.getElementById('complete-menu-btn').addEventListener('click', returnToMenu);
 })();

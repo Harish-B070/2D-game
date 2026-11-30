@@ -292,6 +292,46 @@ canvas {
 .modal-panel h2 { font-family: Cinzel, Georgia, serif; color: var(--gold-glow); margin: 0 0 16px; letter-spacing: .12em; text-transform: uppercase; }
 .modal-panel p { font-size: 14px; line-height: 1.6; margin: 0 0 22px; color: #c5c2b2; }
 
+.tutorial-panel,
+.level-complete-panel {
+  z-index: 30;
+}
+
+.tutorial-panel .tutorial-step,
+.level-complete-panel .tutorial-step {
+  margin-bottom: 8px;
+  color: var(--bronze);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .18em;
+}
+
+.tutorial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tutorial-actions button {
+  min-width: 100px;
+  padding: 9px 12px;
+  font-size: 11px;
+}
+
+.tutorial-actions .menu-btn {
+  color: #10140f;
+}
+
+.tutorial-actions .close-btn {
+  min-height: 40px;
+}
+
+.tutorial-panel #tutorial-back-btn:disabled {
+  cursor: default;
+  opacity: .4;
+}
+
 .setting-item {
   margin-bottom: 22px;
   display: flex;
@@ -318,3 +358,10 @@ canvas {
 
 @keyframes fadeInDown { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes zoomIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.92); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+
+@media (max-width: 600px) {
+  .topbar { height: 70px; }
+  .status-block { font-size: 9px; letter-spacing: .1em; }
+  .tutorial-panel { padding: 20px 16px; }
+  .tutorial-actions { gap: 6px; }
+}
