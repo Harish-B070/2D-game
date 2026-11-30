@@ -11,15 +11,14 @@
   let gameStarted = false;
 
   // ==========================================
-  // PHASE 3, 4 & 5: MAP, PLAYER & COLLISION CONFIG
+  // PHASE 3, 4, 5 & 6: MAP, PLAYER, COLLISION & FOG OF WAR
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
   const ROWS = 15;
 
-  // Legend: 0 = Wall/Obstacle, 1 = Stone Floor/Pathway, 2 = Start Area, 3 = Exit Portal, 4 = Decorative Pillar
+  // Legend: 0 = Wall, 1 = Floor, 2 = Start, 3 = Exit, 4 = Pillar
   const levelsData = [
-    // Level 1 Map Configuration
     [
       [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
       [0,2,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,3,0],
@@ -41,9 +40,23 @@
 
   let currentLevelIndex = 0;
 
+  // Fog of War / Exploration Grid Initialization (0 = Unexplored, 1 = Explored)
+  let exploredGrid = [];
+  function initExplorationGrid() {
+    exploredGrid = [];
+    for (let r = 0; r < ROWS; r++) {
+      let row = [];
+      for (let c = 0; c < COLS; c++) {
+        row.push(0); // All tiles initially hidden/unexplored
+      }
+      exploredGrid.push(row);
+    }
+  }
+  initExplorationGrid();
+
   // Player Object Configuration
   const player = {
-    x: 60, // Spawn position inside starting area
+    x: 60,
     y: 60,
     radius: 13,
     speed: 2.6,
@@ -51,7 +64,8 @@
     dy: 0,
     facing: 'DOWN',
     isMoving: false,
-    animTimer: 0
+    animTimer: 0,
+    visionRadius: 3.5 // Tile distance player can see in fog of war
   };
 
   // Keyboard Tracking
@@ -63,40 +77,32 @@
     keys[e.key.toLowerCase()] = false;
   });
 
-  // ==========================================
-  // PHASE 5: REUSABLE COLLISION FUNCTIONS
-  // ==========================================
-  
-  // Check if a specific grid coordinate contains a solid wall/obstacle
+  // Collision functions
   function isSolidTile(row, col) {
     const map = levelsData[currentLevelIndex];
-    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true; // Out of bounds is solid
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
     const tile = map[row][col];
-    // 0 = Wall, 4 = Decorative Pillar (Both act as solid obstacles)
     return tile === 0 || tile === 4;
   }
 
-  // Comprehensive bounding box collision detection against environment
   function checkPlayerCollision(nx, ny) {
-    const r = player.radius - 3; // Slight padding for smooth corner movement
+    const r = player.radius - 3;
     const boundingPoints = [
-      { x: nx - r, y: ny - r }, // Top-Left
-      { x: nx + r, y: ny - r }, // Top-Right
-      { x: nx - r, y: ny + r }, // Bottom-Left
-      { x: nx + r, y: ny + r }  // Bottom-Right
+      { x: nx - r, y: ny - r },
+      { x: nx + r, y: ny - r },
+      { x: nx - r, y: ny + r },
+      { x: nx + r, y: ny + r }
     ];
 
     for (let p of boundingPoints) {
       const tileCol = Math.floor(p.x / TILE_SIZE);
       const tileRow = Math.floor(p.y / TILE_SIZE);
-      if (isSolidTile(tileRow, tileCol)) {
-        return true; // Collision detected
-      }
+      if (isSolidTile(tileRow, tileCol)) return true;
     }
-    return false; // Path is clear
+    return false;
   }
 
-  // Update Player position with smooth sliding collision response
+  // Update Player & Reveal Fog of War Tiles
   function updatePlayer() {
     if (!gameStarted) return;
 
@@ -125,7 +131,6 @@
       player.isMoving = true;
     }
 
-    // Separate Axis Collision Handling for smooth wall sliding
     if (!checkPlayerCollision(player.x + player.dx, player.y)) {
       player.x += player.dx;
     }
@@ -136,6 +141,39 @@
     if (player.isMoving) {
       player.animTimer += 0.15;
     }
+
+    // Reveal tiles within player's vision radius
+    const pCol = Math.floor(player.x / TILE_SIZE);
+    const pRow = Math.floor(player.y / TILE_SIZE);
+    const vRadius = player.visionRadius;
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const dist = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
+        if (dist <= vRadius) {
+          exploredGrid[r][c] = 1; // Mark as explored
+        }
+      }
+    }
+  }
+
+  // Calculate Exploration Progress Percentage
+  function getExplorationPercentage() {
+    let totalWalkable = 0;
+    let exploredWalkable = 0;
+    const map = levelsData[currentLevelIndex];
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (map[r][c] !== 0) { // Count floors, start, exit, pillars
+          totalWalkable++;
+          if (exploredGrid[r][c] === 1) {
+            exploredWalkable++;
+          }
+        }
+      }
+    }
+    return totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
   }
 
   // Golden Menu Particles
@@ -272,8 +310,9 @@
     ctx.restore();
   }
 
+  // Draw Game Arena with Exploration & Fog of War
   function drawGameArena() {
-    ctx.fillStyle = '#0b0d0a';
+    ctx.fillStyle = '#050705';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     const map = levelsData[currentLevelIndex];
@@ -283,22 +322,37 @@
         const tile = map[r][c];
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
+        const isExplored = exploredGrid[r][c] === 1;
 
-        if (tile === 0) {
-          ctx.fillStyle = '#151914';
+        // Calculate distance to player for smooth lighting / fog falloff
+        const pCol = player.x / TILE_SIZE;
+        const pRow = player.y / TILE_SIZE;
+        const distToPlayer = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
+        const inVision = distToPlayer <= player.visionRadius;
+
+        if (!isExplored) {
+          // Unexplored / Hidden Tiles (Pitch dark or covered)
+          ctx.fillStyle = '#040504';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = '#232a21';
+          continue;
+        }
+
+        // Render explored tiles
+        if (tile === 0) {
+          ctx.fillStyle = inVision ? '#151914' : '#0d100e';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#1a2218';
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          ctx.fillStyle = '#0f120e';
+          ctx.fillStyle = inVision ? '#0f120e' : '#090b0a';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
         } 
         else if (tile === 1 || tile === 2) {
-          ctx.fillStyle = (r + c) % 2 === 0 ? '#1b2018' : '#171c15';
+          ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#1b2018' : '#171c15') : '#111410';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          ctx.strokeStyle = 'rgba(185, 154, 100, 0.08)';
+          ctx.strokeStyle = 'rgba(185, 154, 100, 0.06)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
 
           if (tile === 2) {
@@ -321,23 +375,30 @@
           ctx.stroke();
         } 
         else if (tile === 4) {
-          ctx.fillStyle = '#1b2018';
+          ctx.fillStyle = inVision ? '#1b2018' : '#121610';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          ctx.fillStyle = '#2c3528';
+          ctx.fillStyle = inVision ? '#2c3528' : '#1a2118';
           ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
           ctx.strokeStyle = '#b99a64';
           ctx.lineWidth = 1.5;
           ctx.strokeRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+        }
+
+        // Fog of war dim overlay for tiles outside immediate vision radius but already explored
+        if (!inVision) {
+          ctx.fillStyle = 'rgba(5, 7, 5, 0.55)';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         }
       }
     }
 
     drawPlayer();
 
+    // Lighting Vignette
     const arenaVignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 150, WIDTH / 2, HEIGHT / 2, 450);
     arenaVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
+    arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.75)');
     ctx.fillStyle = arenaVignette;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
   }
@@ -407,11 +468,12 @@
       drawGameArena();
       drawParticles();
 
-      // UI HUD Header inside Canvas
+      // UI HUD Header inside Canvas (Showing Exploration Progress)
+      const explorationPercent = getExplorationPercentage();
       ctx.save();
-      ctx.fillStyle = 'rgba(229, 195, 126, 0.9)';
+      ctx.fillStyle = 'rgba(229, 195, 126, 0.95)';
       ctx.font = 'bold 13px Cinzel, Georgia, serif';
-      ctx.fillText(`SECTOR 01 // MAPPING ACTIVE`, 20, 30);
+      ctx.fillText(`SECTOR 01 // MAPPED: ${explorationPercent}%`, 20, 30);
       ctx.restore();
     }
   }
