@@ -11,15 +11,15 @@
   let gameStarted = false;
 
   // ==========================================
-  // PHASE 3 & 4: TILE MAP & PLAYER CONFIG
+  // PHASE 3, 4 & 5: MAP, PLAYER & COLLISION CONFIG
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
   const ROWS = 15;
 
-  // Legend: 0 = Wall/Ruin, 1 = Stone Floor/Pathway, 2 = Start Area, 3 = Exit Portal, 4 = Decorative Pillar
+  // Legend: 0 = Wall/Obstacle, 1 = Stone Floor/Pathway, 2 = Start Area, 3 = Exit Portal, 4 = Decorative Pillar
   const levelsData = [
-    // Level 1
+    // Level 1 Map Configuration
     [
       [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
       [0,2,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,3,0],
@@ -41,20 +41,20 @@
 
   let currentLevelIndex = 0;
 
-  // Player Object Configuration (Phase 4)
+  // Player Object Configuration
   const player = {
-    x: 60, // Spawn position inside the starting area (tile 1,1)
+    x: 60, // Spawn position inside starting area
     y: 60,
-    radius: 14,
-    speed: 2.8,
+    radius: 13,
+    speed: 2.6,
     dx: 0,
     dy: 0,
-    facing: 'DOWN', // 'UP', 'DOWN', 'LEFT', 'RIGHT'
+    facing: 'DOWN',
     isMoving: false,
     animTimer: 0
   };
 
-  // Keyboard Input Tracking
+  // Keyboard Tracking
   const keys = {};
   window.addEventListener('keydown', (e) => {
     keys[e.key.toLowerCase()] = true;
@@ -62,6 +62,81 @@
   window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
   });
+
+  // ==========================================
+  // PHASE 5: REUSABLE COLLISION FUNCTIONS
+  // ==========================================
+  
+  // Check if a specific grid coordinate contains a solid wall/obstacle
+  function isSolidTile(row, col) {
+    const map = levelsData[currentLevelIndex];
+    if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true; // Out of bounds is solid
+    const tile = map[row][col];
+    // 0 = Wall, 4 = Decorative Pillar (Both act as solid obstacles)
+    return tile === 0 || tile === 4;
+  }
+
+  // Comprehensive bounding box collision detection against environment
+  function checkPlayerCollision(nx, ny) {
+    const r = player.radius - 3; // Slight padding for smooth corner movement
+    const boundingPoints = [
+      { x: nx - r, y: ny - r }, // Top-Left
+      { x: nx + r, y: ny - r }, // Top-Right
+      { x: nx - r, y: ny + r }, // Bottom-Left
+      { x: nx + r, y: ny + r }  // Bottom-Right
+    ];
+
+    for (let p of boundingPoints) {
+      const tileCol = Math.floor(p.x / TILE_SIZE);
+      const tileRow = Math.floor(p.y / TILE_SIZE);
+      if (isSolidTile(tileRow, tileCol)) {
+        return true; // Collision detected
+      }
+    }
+    return false; // Path is clear
+  }
+
+  // Update Player position with smooth sliding collision response
+  function updatePlayer() {
+    if (!gameStarted) return;
+
+    player.dx = 0;
+    player.dy = 0;
+    player.isMoving = false;
+
+    if (keys['w'] || keys['arrowup']) {
+      player.dy = -player.speed;
+      player.facing = 'UP';
+      player.isMoving = true;
+    }
+    if (keys['s'] || keys['arrowdown']) {
+      player.dy = player.speed;
+      player.facing = 'DOWN';
+      player.isMoving = true;
+    }
+    if (keys['a'] || keys['arrowleft']) {
+      player.dx = -player.speed;
+      player.facing = 'LEFT';
+      player.isMoving = true;
+    }
+    if (keys['d'] || keys['arrowright']) {
+      player.dx = player.speed;
+      player.facing = 'RIGHT';
+      player.isMoving = true;
+    }
+
+    // Separate Axis Collision Handling for smooth wall sliding
+    if (!checkPlayerCollision(player.x + player.dx, player.y)) {
+      player.x += player.dx;
+    }
+    if (!checkPlayerCollision(player.x, player.y + player.dy)) {
+      player.y += player.dy;
+    }
+
+    if (player.isMoving) {
+      player.animTimer += 0.15;
+    }
+  }
 
   // Golden Menu Particles
   const menuParticles = [];
@@ -156,86 +231,20 @@
     }
   }
 
-  // Collision detection helper against wall tiles (tile === 0)
-  function checkCollision(nx, ny) {
-    const map = levelsData[currentLevelIndex];
-    // Check bounding box corners of the player
-    const points = [
-      { x: nx - player.radius + 4, y: ny - player.radius + 4 },
-      { x: nx + player.radius - 4, y: ny - player.radius + 4 },
-      { x: nx - player.radius + 4, y: ny + player.radius - 4 },
-      { x: nx + player.radius - 4, y: ny + player.radius - 4 }
-    ];
-
-    for (let p of points) {
-      const c = Math.floor(p.x / TILE_SIZE);
-      const r = Math.floor(p.y / TILE_SIZE);
-      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
-      if (map[r][c] === 0) return true; // Wall collision
-    }
-    return false;
-  }
-
-  function updatePlayer() {
-    if (!gameStarted) return;
-
-    player.dx = 0;
-    player.dy = 0;
-    player.isMoving = false;
-
-    // WASD and Arrow Keys Handling
-    if (keys['w'] || keys['arrowup']) {
-      player.dy = -player.speed;
-      player.facing = 'UP';
-      player.isMoving = true;
-    }
-    if (keys['s'] || keys['arrowdown']) {
-      player.dy = player.speed;
-      player.facing = 'DOWN';
-      player.isMoving = true;
-    }
-    if (keys['a'] || keys['arrowleft']) {
-      player.dx = -player.speed;
-      player.facing = 'LEFT';
-      player.isMoving = true;
-    }
-    if (keys['d'] || keys['arrowright']) {
-      player.dx = player.speed;
-      player.facing = 'RIGHT';
-      player.isMoving = true;
-    }
-
-    // Apply movement with separate X and Y collision checks for smooth sliding
-    if (!checkCollision(player.x + player.dx, player.y)) {
-      player.x += player.dx;
-    }
-    if (!checkCollision(player.x, player.y + player.dy)) {
-      player.y += player.dy;
-    }
-
-    if (player.isMoving) {
-      player.animTimer += 0.15;
-    }
-  }
-
-  // ==========================================
-  // PHASE 4: PLAYER RENDERING & ANIMATIONS
-  // ==========================================
   function drawPlayer() {
     ctx.save();
     ctx.translate(player.x, player.y);
 
-    // Walking bobbing effect
     let bounce = player.isMoving ? Math.sin(player.animTimer * 2) * 2 : 0;
     
-    // Player Shadow
+    // Shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
     ctx.ellipse(0, player.radius - 2, 10, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Explorer Robe / Body
-    ctx.fillStyle = '#b99a64'; // Bronze Explorer Jacket
+    // Body
+    ctx.fillStyle = '#b99a64';
     ctx.beginPath();
     ctx.roundRect(-9, -10 + bounce, 18, 20, 4);
     ctx.fill();
@@ -243,13 +252,13 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Explorer Hood / Head
+    // Head
     ctx.fillStyle = '#e5c37e';
     ctx.beginPath();
     ctx.arc(0, -12 + bounce, 8, 0, Math.PI * 2);
     ctx.fill();
 
-    // Direction Indicator / Goggles
+    // Eyes / Direction
     ctx.fillStyle = '#080a09';
     let eyeOffsetX = 0;
     let eyeOffsetY = -12 + bounce;
@@ -276,7 +285,6 @@
         const y = r * TILE_SIZE;
 
         if (tile === 0) {
-          // Ancient Stone Walls
           ctx.fillStyle = '#151914';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.strokeStyle = '#232a21';
@@ -325,10 +333,8 @@
       }
     }
 
-    // Render Player
     drawPlayer();
 
-    // Atmospheric Shadows & Lighting Vignette
     const arenaVignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 150, WIDTH / 2, HEIGHT / 2, 450);
     arenaVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
     arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
