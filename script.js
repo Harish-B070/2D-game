@@ -11,7 +11,7 @@
   let gameStarted = false;
 
   // ==========================================
-  // PHASE 3, 4, 5 & 6: MAP, PLAYER, COLLISION & FOG OF WAR
+  // PHASE 3, 4, 5, 6 & 7: TILE MAP & MAPPING SYSTEM
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
@@ -40,19 +40,32 @@
 
   let currentLevelIndex = 0;
 
-  // Fog of War / Exploration Grid Initialization (0 = Unexplored, 1 = Explored)
+  // Fog of War / Exploration Grid (0 = Unexplored, 1 = Explored)
   let exploredGrid = [];
-  function initExplorationGrid() {
+  // Safe Mapped Tiles Grid (0 = Not Mapped Safe, 1 = Mapped Safe)
+  let mappedSafeGrid = [];
+  // Mapping animation pulse tracking per tile
+  let mappingAnimations = [];
+
+  function initGrids() {
     exploredGrid = [];
+    mappedSafeGrid = [];
+    mappingAnimations = [];
     for (let r = 0; r < ROWS; r++) {
-      let row = [];
+      let expRow = [];
+      let safeRow = [];
+      let animRow = [];
       for (let c = 0; c < COLS; c++) {
-        row.push(0); // All tiles initially hidden/unexplored
+        expRow.push(0);
+        safeRow.push(0);
+        animRow.push(0);
       }
-      exploredGrid.push(row);
+      exploredGrid.push(expRow);
+      mappedSafeGrid.push(safeRow);
+      mappingAnimations.push(animRow);
     }
   }
-  initExplorationGrid();
+  initGrids();
 
   // Player Object Configuration
   const player = {
@@ -65,17 +78,77 @@
     facing: 'DOWN',
     isMoving: false,
     animTimer: 0,
-    visionRadius: 3.5 // Tile distance player can see in fog of war
+    visionRadius: 3.5,
+    mappingRange: 2.2 // Tile distance player can map using SPACE / Click
   };
 
   // Keyboard Tracking
   const keys = {};
   window.addEventListener('keydown', (e) => {
     keys[e.key.toLowerCase()] = true;
+
+    // SPACE BAR to trigger Safe Tile Mapping Action
+    if (e.code === 'Space' && gameStarted) {
+      triggerSafeMapping();
+      e.preventDefault();
+    }
   });
+
   window.addEventListener('keyup', (e) => {
     keys[e.key.toLowerCase()] = false;
   });
+
+  // Mouse Click Mapping Action
+  canvas.addEventListener('click', (e) => {
+    if (!gameStarted) return;
+    const rect = canvas.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+    
+    // Scale to canvas 800x600 resolution if scaled via CSS
+    const scaleX = WIDTH / canvas.clientWidth;
+    const scaleY = HEIGHT / canvas.clientHeight;
+    const targetCanvasX = clickX * scaleX;
+    const targetCanvasY = clickY * scaleY;
+
+    const targetCol = Math.floor(targetCanvasX / TILE_SIZE);
+    const targetRow = Math.floor(targetCanvasY / TILE_SIZE);
+
+    const pCol = Math.floor(player.x / TILE_SIZE);
+    const pRow = Math.floor(player.y / TILE_SIZE);
+
+    const dist = Math.sqrt((targetCol - pCol) ** 2 + (targetRow - pRow) ** 2);
+    if (dist <= player.mappingRange) {
+      markTileAsSafe(targetRow, targetCol);
+    }
+  });
+
+  // Core Mapping Function for nearby tiles (Triggered by SPACE)
+  function triggerSafeMapping() {
+    const pCol = Math.floor(player.x / TILE_SIZE);
+    const pRow = Math.floor(player.y / TILE_SIZE);
+    const range = player.mappingRange;
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const dist = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
+        if (dist <= range) {
+          markTileAsSafe(r, c);
+        }
+      }
+    }
+  }
+
+  function markTileAsSafe(row, col) {
+    if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
+      const map = levelsData[currentLevelIndex];
+      // Only walkable paths/floors or start/exit can be marked safe
+      if (map[row][col] !== 0) {
+        mappedSafeGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0; // Trigger discovery animation pulse
+      }
+    }
+  }
 
   // Collision functions
   function isSolidTile(row, col) {
@@ -102,7 +175,6 @@
     return false;
   }
 
-  // Update Player & Reveal Fog of War Tiles
   function updatePlayer() {
     if (!gameStarted) return;
 
@@ -142,7 +214,7 @@
       player.animTimer += 0.15;
     }
 
-    // Reveal tiles within player's vision radius
+    // Reveal Fog of War tiles
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
     const vRadius = player.visionRadius;
@@ -151,13 +223,22 @@
       for (let c = 0; c < COLS; c++) {
         const dist = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
         if (dist <= vRadius) {
-          exploredGrid[r][c] = 1; // Mark as explored
+          exploredGrid[r][c] = 1;
+        }
+      }
+    }
+
+    // Decay mapping animation pulses
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (mappingAnimations[r][c] > 0) {
+          mappingAnimations[r][c] -= 0.03;
+          if (mappingAnimations[r][c] < 0) mappingAnimations[r][c] = 0;
         }
       }
     }
   }
 
-  // Calculate Exploration Progress Percentage
   function getExplorationPercentage() {
     let totalWalkable = 0;
     let exploredWalkable = 0;
@@ -165,11 +246,9 @@
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (map[r][c] !== 0) { // Count floors, start, exit, pillars
+        if (map[r][c] !== 0) {
           totalWalkable++;
-          if (exploredGrid[r][c] === 1) {
-            exploredWalkable++;
-          }
+          if (exploredGrid[r][c] === 1) exploredWalkable++;
         }
       }
     }
@@ -310,7 +389,7 @@
     ctx.restore();
   }
 
-  // Draw Game Arena with Exploration & Fog of War
+  // Draw Game Arena with Safe Tile Mapping & Green Highlights
   function drawGameArena() {
     ctx.fillStyle = '#050705';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -323,21 +402,21 @@
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
         const isExplored = exploredGrid[r][c] === 1;
+        const isSafeMapped = mappedSafeGrid[r][c] === 1;
+        const animPulse = mappingAnimations[r][c];
 
-        // Calculate distance to player for smooth lighting / fog falloff
         const pCol = player.x / TILE_SIZE;
         const pRow = player.y / TILE_SIZE;
         const distToPlayer = Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2);
         const inVision = distToPlayer <= player.visionRadius;
 
         if (!isExplored) {
-          // Unexplored / Hidden Tiles (Pitch dark or covered)
           ctx.fillStyle = '#040504';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           continue;
         }
 
-        // Render explored tiles
+        // Render base tiles
         if (tile === 0) {
           ctx.fillStyle = inVision ? '#151914' : '#0d100e';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -385,7 +464,30 @@
           ctx.strokeRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
         }
 
-        // Fog of war dim overlay for tiles outside immediate vision radius but already explored
+        // ==========================================
+        // PHASE 7: SAFE TILE HIGHLIGHTS & SYMBOLS
+        // ==========================================
+        if (isSafeMapped && tile !== 0) {
+          ctx.fillStyle = 'rgba(46, 204, 113, 0.28)';
+          ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+          ctx.strokeStyle = '#2ecc71';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+          // Safe Symbol Checkmark
+          ctx.fillStyle = '#2ecc71';
+          ctx.font = 'bold 12px Inter, sans-serif';
+          ctx.fillText('✓', x + 6, y + 16);
+        }
+
+        // Mapping discovery animation pulse
+        if (animPulse > 0) {
+          ctx.strokeStyle = `rgba(46, 204, 113, ${animPulse})`;
+          ctx.lineWidth = 3;
+          ctx.strokeRect(x - (1 - animPulse) * 10, y - (1 - animPulse) * 10, TILE_SIZE + (1 - animPulse) * 20, TILE_SIZE + (1 - animPulse) * 20);
+        }
+
         if (!inVision) {
           ctx.fillStyle = 'rgba(5, 7, 5, 0.55)';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -395,7 +497,6 @@
 
     drawPlayer();
 
-    // Lighting Vignette
     const arenaVignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 150, WIDTH / 2, HEIGHT / 2, 450);
     arenaVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
     arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.75)');
@@ -468,12 +569,12 @@
       drawGameArena();
       drawParticles();
 
-      // UI HUD Header inside Canvas (Showing Exploration Progress)
+      // UI HUD Header inside Canvas (Exploration & Instructions)
       const explorationPercent = getExplorationPercentage();
       ctx.save();
       ctx.fillStyle = 'rgba(229, 195, 126, 0.95)';
       ctx.font = 'bold 13px Cinzel, Georgia, serif';
-      ctx.fillText(`SECTOR 01 // MAPPED: ${explorationPercent}%`, 20, 30);
+      ctx.fillText(`SECTOR 01 // MAPPED: ${explorationPercent}%  |  [SPACE] MAP SAFE TILES`, 20, 30);
       ctx.restore();
     }
   }
