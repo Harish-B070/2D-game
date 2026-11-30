@@ -11,7 +11,7 @@
   let gameStarted = false;
 
   // ==========================================
-  // PHASE 3: TILE MAP & 10-LEVEL CONFIGURATION
+  // PHASE 3 & 4: TILE MAP & PLAYER CONFIG
   // ==========================================
   const TILE_SIZE = 40; // 20 cols x 15 rows = 800x600
   const COLS = 20;
@@ -37,10 +37,31 @@
       [0,1,1,1,1,0,1,1,1,1,1,1,1,0,1,1,1,1,1,0],
       [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
     ]
-    // Levels 2 to 10 can follow similar structure
   ];
 
   let currentLevelIndex = 0;
+
+  // Player Object Configuration (Phase 4)
+  const player = {
+    x: 60, // Spawn position inside the starting area (tile 1,1)
+    y: 60,
+    radius: 14,
+    speed: 2.8,
+    dx: 0,
+    dy: 0,
+    facing: 'DOWN', // 'UP', 'DOWN', 'LEFT', 'RIGHT'
+    isMoving: false,
+    animTimer: 0
+  };
+
+  // Keyboard Input Tracking
+  const keys = {};
+  window.addEventListener('keydown', (e) => {
+    keys[e.key.toLowerCase()] = true;
+  });
+  window.addEventListener('keyup', (e) => {
+    keys[e.key.toLowerCase()] = false;
+  });
 
   // Golden Menu Particles
   const menuParticles = [];
@@ -135,11 +156,114 @@
     }
   }
 
+  // Collision detection helper against wall tiles (tile === 0)
+  function checkCollision(nx, ny) {
+    const map = levelsData[currentLevelIndex];
+    // Check bounding box corners of the player
+    const points = [
+      { x: nx - player.radius + 4, y: ny - player.radius + 4 },
+      { x: nx + player.radius - 4, y: ny - player.radius + 4 },
+      { x: nx - player.radius + 4, y: ny + player.radius - 4 },
+      { x: nx + player.radius - 4, y: ny + player.radius - 4 }
+    ];
+
+    for (let p of points) {
+      const c = Math.floor(p.x / TILE_SIZE);
+      const r = Math.floor(p.y / TILE_SIZE);
+      if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
+      if (map[r][c] === 0) return true; // Wall collision
+    }
+    return false;
+  }
+
+  function updatePlayer() {
+    if (!gameStarted) return;
+
+    player.dx = 0;
+    player.dy = 0;
+    player.isMoving = false;
+
+    // WASD and Arrow Keys Handling
+    if (keys['w'] || keys['arrowup']) {
+      player.dy = -player.speed;
+      player.facing = 'UP';
+      player.isMoving = true;
+    }
+    if (keys['s'] || keys['arrowdown']) {
+      player.dy = player.speed;
+      player.facing = 'DOWN';
+      player.isMoving = true;
+    }
+    if (keys['a'] || keys['arrowleft']) {
+      player.dx = -player.speed;
+      player.facing = 'LEFT';
+      player.isMoving = true;
+    }
+    if (keys['d'] || keys['arrowright']) {
+      player.dx = player.speed;
+      player.facing = 'RIGHT';
+      player.isMoving = true;
+    }
+
+    // Apply movement with separate X and Y collision checks for smooth sliding
+    if (!checkCollision(player.x + player.dx, player.y)) {
+      player.x += player.dx;
+    }
+    if (!checkCollision(player.x, player.y + player.dy)) {
+      player.y += player.dy;
+    }
+
+    if (player.isMoving) {
+      player.animTimer += 0.15;
+    }
+  }
+
   // ==========================================
-  // PHASE 3: GAME ARENA & TILE MAP RENDERING
+  // PHASE 4: PLAYER RENDERING & ANIMATIONS
   // ==========================================
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // Walking bobbing effect
+    let bounce = player.isMoving ? Math.sin(player.animTimer * 2) * 2 : 0;
+    
+    // Player Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(0, player.radius - 2, 10, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Explorer Robe / Body
+    ctx.fillStyle = '#b99a64'; // Bronze Explorer Jacket
+    ctx.beginPath();
+    ctx.roundRect(-9, -10 + bounce, 18, 20, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#ffdf73';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Explorer Hood / Head
+    ctx.fillStyle = '#e5c37e';
+    ctx.beginPath();
+    ctx.arc(0, -12 + bounce, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Direction Indicator / Goggles
+    ctx.fillStyle = '#080a09';
+    let eyeOffsetX = 0;
+    let eyeOffsetY = -12 + bounce;
+    if (player.facing === 'UP') eyeOffsetY -= 3;
+    if (player.facing === 'DOWN') { eyeOffsetY += 2; eyeOffsetX = 3; }
+    if (player.facing === 'LEFT') eyeOffsetX = -3;
+    if (player.facing === 'RIGHT') eyeOffsetX = 3;
+
+    ctx.fillRect(eyeOffsetX - 2, eyeOffsetY - 1, 4, 3);
+
+    ctx.restore();
+  }
+
   function drawGameArena() {
-    // Dark stone dungeon floor background for the arena
     ctx.fillStyle = '#0b0d0a';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -159,31 +283,25 @@
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          // Wall texture cracks/details
           ctx.fillStyle = '#0f120e';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
         } 
         else if (tile === 1 || tile === 2) {
-          // Stone Floors / Pathways / Start Area
           ctx.fillStyle = (r + c) % 2 === 0 ? '#1b2018' : '#171c15';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          // Stone grid texture lines
           ctx.strokeStyle = 'rgba(185, 154, 100, 0.08)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
 
           if (tile === 2) {
-            // Starting Area Special Indicator (Subtle Bronze Glow)
             ctx.fillStyle = 'rgba(185, 154, 100, 0.15)';
             ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
           }
         } 
         else if (tile === 3) {
-          // Exit Location / Portal
           ctx.fillStyle = '#1b2018';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
-          // Glowing Exit Portal Effect
           let portalPulse = (Math.sin(time * 4) + 1) / 2;
           ctx.fillStyle = `rgba(229, 195, 126, ${0.3 + portalPulse * 0.4})`;
           ctx.beginPath();
@@ -195,7 +313,6 @@
           ctx.stroke();
         } 
         else if (tile === 4) {
-          // Decorative Ancient Ruins / Pillars
           ctx.fillStyle = '#1b2018';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
 
@@ -208,7 +325,10 @@
       }
     }
 
-    // Atmospheric Shadows & Lighting Vignette over Arena
+    // Render Player
+    drawPlayer();
+
+    // Atmospheric Shadows & Lighting Vignette
     const arenaVignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, 150, WIDTH / 2, HEIGHT / 2, 450);
     arenaVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
     arenaVignette.addColorStop(1, 'rgba(0, 0, 0, 0.7)');
@@ -239,7 +359,6 @@
       ctx.fillRect(x, y, 1.5, 1.5);
     }
 
-    // Render Golden Menu Particles (only when in menu)
     if (!gameStarted) {
       menuParticles.forEach(p => {
         p.y += p.speedY;
@@ -273,13 +392,12 @@
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
     if (!gameStarted) {
-      // Menu Background Scene
       drawBackground();
       drawFog();
       drawParticles();
       drawVignette();
     } else {
-      // Game Arena & Tile Map Scene (Phase 3)
+      updatePlayer();
       drawGameArena();
       drawParticles();
 
@@ -287,7 +405,7 @@
       ctx.save();
       ctx.fillStyle = 'rgba(229, 195, 126, 0.9)';
       ctx.font = 'bold 13px Cinzel, Georgia, serif';
-      ctx.fillText(`SECTOR 01 // MAPPING IN PROGRESS`, 20, 30);
+      ctx.fillText(`SECTOR 01 // MAPPING ACTIVE`, 20, 30);
       ctx.restore();
     }
   }
@@ -303,7 +421,7 @@
   requestAnimationFrame(gameLoop);
 
   // =========================================
-  // PHASE 2 & 3: MENU BUTTON CONTROLS & TRANSITION
+  // MENU BUTTON CONTROLS & TRANSITION
   // =========================================
   const startMenu = document.getElementById('start-menu');
   const playBtn = document.getElementById('play-btn');
@@ -320,7 +438,7 @@
     startMenu.style.opacity = '0';
     setTimeout(() => {
       startMenu.classList.add('hidden');
-      gameStarted = true; // Transitions from menu to Game Arena tile map
+      gameStarted = true;
     }, 500);
   });
 
