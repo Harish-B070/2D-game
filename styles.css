@@ -270,6 +270,23 @@ canvas {
   width: min(260px, 75%);
 }
 
+.menu-screen .button-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(500px, 88%);
+}
+
+.menu-screen .button-group #play-btn {
+  grid-column: 1 / -1;
+}
+
+.menu-screen .button-group .menu-btn {
+  padding: 10px 8px;
+  font-size: 11px;
+  letter-spacing: .1em;
+}
+
 .menu-btn {
   padding: 13px 24px;
   font-size: 14px;
@@ -333,6 +350,67 @@ canvas {
 .tutorial-panel,
 .level-complete-panel {
   z-index: 30;
+}
+
+.level-complete-panel {
+  max-width: 560px;
+  max-height: 92%;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.final-victory-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+  text-align: left;
+}
+
+.victory-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid rgba(185, 154, 100, .32);
+  background: rgba(185, 154, 100, .08);
+}
+
+.victory-stat span,
+.final-rewards span {
+  color: var(--bronze);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .13em;
+}
+
+.victory-stat strong {
+  color: var(--cream);
+  font-family: Cinzel, Georgia, serif;
+  font-size: 17px;
+}
+
+.victory-stars strong {
+  color: var(--gold-glow);
+  letter-spacing: .08em;
+}
+
+.final-rewards {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(229, 195, 126, .55);
+  background: rgba(229, 195, 126, .1);
+  text-align: center;
+}
+
+.final-rewards strong {
+  color: var(--gold-glow);
+  font-family: Cinzel, Georgia, serif;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .tutorial-panel .tutorial-step,
@@ -405,6 +483,9 @@ canvas {
   .title-container { margin-bottom: 10px; }
   .game-title { font-size: clamp(20px, 7vw, 28px); }
   .game-subtitle { margin-top: 5px; font-size: 9px; letter-spacing: .18em; }
-  .menu-screen .button-group { gap: 6px; width: min(240px, 76%); }
-  .menu-screen .menu-btn { padding: 7px 12px; font-size: 10px; }
+  .menu-screen .button-group { gap: 6px; width: min(380px, 90%); }
+  .menu-screen .button-group .menu-btn { padding: 8px 5px; font-size: 9px; }
+  .level-complete-panel { padding: 18px 14px; }
+  .victory-stat { padding: 8px; }
+  .victory-stat strong { font-size: 14px; }
 }

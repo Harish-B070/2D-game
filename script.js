@@ -18,8 +18,12 @@
 
   let levelTimer = 0;
   let moveCount = 0;
+  let totalTravelDistance = 0;
   let playerScore = 1000;
   let playerHealth = 3;
+  let finalEscapeActive = false;
+  let finalEscapeElapsed = 0;
+  let finalEscapeStats = null;
 
   const TILE_SIZE = 40;
   const COLS = WIDTH / TILE_SIZE;
@@ -36,33 +40,43 @@
   const PRESSURE_DOOR = { row: 10, col: 15 };
   const COLLAPSE_LEVEL_INDEX = 7;
   const HAZARD_STORM_LEVEL_INDEX = 8;
+  const FINAL_ESCAPE_LEVEL_INDEX = 9;
   const COLLAPSE_TILE_DELAY_SECONDS = 1.8;
   const DEFAULT_COLLAPSE_TILE_DELAY_SECONDS = 1.25;
   const HAZARD_STORM_PRESSURE_PLATES = [{ row: 2, col: 8 }, { row: 14, col: 12 }];
   const HAZARD_STORM_SWITCH = { row: 6, col: 12 };
   const HAZARD_STORM_DOOR = { row: 10, col: 17 };
   const HAZARD_STORM_CLUE = { row: 2, col: 4 };
+  const FINAL_ESCAPE_PRESSURE_PLATES = [{ row: 2, col: 7 }, { row: 14, col: 12 }];
+  const FINAL_ESCAPE_SWITCH = { row: 6, col: 12 };
+  const FINAL_ESCAPE_DOOR = { row: 10, col: 14 };
+  const FINAL_ESCAPE_CLUE = { row: 2, col: 4 };
+  const FINAL_ESCAPE_START = { row: 2, col: 2 };
+  const FINAL_ESCAPE_EXIT = { row: 14, col: 22 };
+  const FINAL_ESCAPE_SEQUENCE_SECONDS = 4.2;
 
   function isPressurePuzzleLevel() {
-    return currentLevelIndex === 6 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
+    return currentLevelIndex === 6 ||
+      currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+      currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX;
   }
 
   function getActivePressurePlates() {
-    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
-      ? HAZARD_STORM_PRESSURE_PLATES
-      : PRESSURE_PLATES;
+    if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) return HAZARD_STORM_PRESSURE_PLATES;
+    if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) return FINAL_ESCAPE_PRESSURE_PLATES;
+    return PRESSURE_PLATES;
   }
 
   function getActivePressureSwitch() {
-    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
-      ? HAZARD_STORM_SWITCH
-      : PRESSURE_SWITCH;
+    if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) return HAZARD_STORM_SWITCH;
+    if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) return FINAL_ESCAPE_SWITCH;
+    return PRESSURE_SWITCH;
   }
 
   function getActivePressureDoor() {
-    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
-      ? HAZARD_STORM_DOOR
-      : PRESSURE_DOOR;
+    if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) return HAZARD_STORM_DOOR;
+    if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) return FINAL_ESCAPE_DOOR;
+    return PRESSURE_DOOR;
   }
 
   function createBrokenFloorMap(levelVariant) {
@@ -396,6 +410,48 @@
     return map;
   }
 
+  function createFinalEscapeMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 12], [6, 2, 6, 12], [10, 2, 10, 12], [14, 2, 14, 12],
+      [2, 2, 14, 2], [2, 7, 14, 7], [2, 12, 14, 12],
+      [10, 12, 10, 17],
+      [6, 17, 6, 22], [10, 17, 10, 22], [14, 17, 14, 22],
+      [6, 17, 14, 17], [6, 22, 14, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    [[2, 3], [2, 9], [6, 4], [6, 11], [10, 5], [10, 9], [14, 4], [14, 9], [6, 21], [10, 19], [14, 20]]
+      .forEach(([row, col]) => { map[row][col] = 8; });
+    [[2, 5], [6, 9], [10, 3], [14, 5], [6, 19], [10, 20], [14, 19]]
+      .forEach(([row, col]) => { map[row][col] = 9; });
+    createFinalEscapePatrols().forEach(patrol => {
+      patrol.route.forEach(({ row, col }) => { map[row][col] = 1; });
+    });
+
+    FINAL_ESCAPE_PRESSURE_PLATES.forEach(({ row, col }) => { map[row][col] = 12; });
+    map[FINAL_ESCAPE_SWITCH.row][FINAL_ESCAPE_SWITCH.col] = 14;
+    map[FINAL_ESCAPE_DOOR.row][FINAL_ESCAPE_DOOR.col] = 13;
+    map[FINAL_ESCAPE_CLUE.row][FINAL_ESCAPE_CLUE.col] = 16;
+    map[FINAL_ESCAPE_START.row][FINAL_ESCAPE_START.col] = 2;
+    map[FINAL_ESCAPE_EXIT.row][FINAL_ESCAPE_EXIT.col] = 3;
+    if (!hasMultipleSafeRoutes(map, FINAL_ESCAPE_START, FINAL_ESCAPE_EXIT)) {
+      throw new Error('Generated Final Escape has no multiple safe routes to its exit.');
+    }
+    return map;
+  }
+
   function createLinePath(row1, col1, row2, col2) {
     const path = [];
     const rowStep = Math.sign(row2 - row1);
@@ -435,6 +491,15 @@
       createPatrol(createLinePath(6, 3, 6, 6), 1.6),
       createPatrol(createLinePath(2, 19, 2, 21), 2.1),
       createPatrol(createLinePath(6, 22, 10, 22), 2.6)
+    ];
+  }
+
+  function createFinalEscapePatrols() {
+    return [
+      createPatrol(createLinePath(6, 3, 6, 6), 1.7),
+      createPatrol(createLinePath(6, 18, 6, 20), 2.1),
+      createPatrol(createLinePath(14, 18, 14, 20), 2.5),
+      createPatrol(createLinePath(7, 22, 11, 22), 2.9)
     ];
   }
 
@@ -517,6 +582,11 @@
       name: "9 - Hazard Storm",
       difficulty: "VERY HARD",
       map: createHazardStormMap()
+    },
+    {
+      name: "10 - The Final Escape",
+      difficulty: "FINAL CHALLENGE",
+      map: createFinalEscapeMap()
     }
   ];
 
@@ -529,6 +599,8 @@
   let level7Unlocked = localStorage.getItem('ruinsMappingLevel7Unlocked') === 'true';
   let level8Unlocked = localStorage.getItem('ruinsMappingLevel8Unlocked') === 'true';
   let level9Unlocked = localStorage.getItem('ruinsMappingLevel9Unlocked') === 'true';
+  let finalRewardsUnlocked = localStorage.getItem('ruinsMappingFinalRewardsUnlocked') === 'true';
+  let level10Unlocked = localStorage.getItem('ruinsMappingLevel10Unlocked') === 'true' || finalRewardsUnlocked;
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -779,7 +851,9 @@
         mappingAnimations[row][col] = 1.0;
         triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
           ? "STORM RUNE MAPPED: MAP AND PRESS BOTH PLATES"
-          : "RUNE CLUE: MAP AND PRESS BOTH PLATES, THEN PRESS E AT THE SWITCH");
+          : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+            ? "TEMPLE RUNE MAPPED: PRESS BOTH ALTAR PLATES"
+            : "RUNE CLUE: MAP AND PRESS BOTH PLATES, THEN PRESS E AT THE SWITCH");
         return;
       }
       if (tile === 12 && isPressurePuzzleLevel()) {
@@ -789,7 +863,9 @@
         mappingAnimations[row][col] = 1.0;
         triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
           ? "STORM PLATE MAPPED"
-          : "PRESSURE PLATE MAPPED");
+          : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+            ? "ALTAR PLATE MAPPED"
+            : "PRESSURE PLATE MAPPED");
         return;
       }
       if (tile === 13 && isPressurePuzzleLevel()) {
@@ -797,7 +873,9 @@
         mappingAnimations[row][col] = 1.0;
         triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
           ? "STORM GATE MAPPED - POWER THE PLATES"
-          : "LOCKED DOOR MAPPED - FIND THE SWITCH");
+          : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+            ? "TEMPLE SEAL MAPPED - ACTIVATE BOTH ALTAR PLATES"
+            : "LOCKED DOOR MAPPED - FIND THE SWITCH");
         return;
       }
       if (tile === 14 && isPressurePuzzleLevel()) {
@@ -805,7 +883,9 @@
         mappingAnimations[row][col] = 1.0;
         triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
           ? "STORM SWITCH MAPPED - PRESS E TO USE"
-          : "ANCIENT SWITCH MAPPED - PRESS E TO USE");
+          : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+            ? "TEMPLE MECHANISM MAPPED - PRESS E TO USE"
+            : "ANCIENT SWITCH MAPPED - PRESS E TO USE");
         return;
       }
       if (tile === 10) {
@@ -877,12 +957,14 @@
     if (currentMap[pRow][pCol] === 8 && collapseStatesGrid[pRow][pCol] === 0) {
       collapseStatesGrid[pRow][pCol] = 1;
       collapseTimersGrid[pRow][pCol] = currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
-        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+        currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
         ? COLLAPSE_TILE_DELAY_SECONDS
         : DEFAULT_COLLAPSE_TILE_DELAY_SECONDS;
       mappedStatusGrid[pRow][pCol] = 2;
       triggerWarning(currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
-        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+        currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
         ? `FLOOR CRACKING! ${COLLAPSE_TILE_DELAY_SECONDS.toFixed(1)}s TO FALL`
         : "CRACKING FLOOR! MOVE NOW!");
     }
@@ -1012,11 +1094,15 @@
     screenShake = 5;
     triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
       ? "STORM SWITCH ONLINE - GATE OPEN"
-      : "SWITCH ACTIVATED - EAST DOOR OPEN");
+      : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+        ? "TEMPLE SEAL BROKEN - FINAL GATE OPEN"
+        : "SWITCH ACTIVATED - EAST DOOR OPEN");
   }
 
   function updateMovingHazards(dt) {
-    if (currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) return;
+    if (currentLevelIndex !== 4 &&
+        currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX &&
+        currentLevelIndex !== FINAL_ESCAPE_LEVEL_INDEX) return;
     movingHazardCooldown = Math.max(0, movingHazardCooldown - dt);
 
     movingHazards.forEach(hazard => {
@@ -1037,7 +1123,9 @@
   }
 
   function checkMovingHazardCollision() {
-    if ((currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) ||
+    if ((currentLevelIndex !== 4 &&
+        currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX &&
+        currentLevelIndex !== FINAL_ESCAPE_LEVEL_INDEX) ||
         movingHazardCooldown > 0) return;
     const row = Math.floor(player.y / TILE_SIZE);
     const col = Math.floor(player.x / TILE_SIZE);
@@ -1058,6 +1146,8 @@
   function showGameOver() {
     levelComplete = true;
     isPaused = true;
+    finalEscapeActive = false;
+    document.getElementById('final-victory-summary').classList.add('hidden');
     document.getElementById('complete-step').textContent = "EXPEDITION OVER";
     completeTitle.textContent = "Expedition Over";
     completeCopy.textContent = "Your health is depleted. Replay the level or return to the main menu.";
@@ -1069,10 +1159,154 @@
     continueLevel7Btn.classList.add('hidden');
     continueLevel8Btn.classList.add('hidden');
     continueLevel9Btn.classList.add('hidden');
+    continueLevel10Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
+  function getFinalRouteEfficiency() {
+    const map = levelsData[FINAL_ESCAPE_LEVEL_INDEX].map;
+    function tileDistance(start, destination) {
+      const distances = Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
+      const queue = [start];
+      distances[start.row][start.col] = 0;
+      for (let index = 0; index < queue.length; index++) {
+        const current = queue[index];
+        if (current.row === destination.row && current.col === destination.col) {
+          return distances[current.row][current.col];
+        }
+        for (const [row, col] of [
+          [current.row - 1, current.col],
+          [current.row + 1, current.col],
+          [current.row, current.col - 1],
+          [current.row, current.col + 1]
+        ]) {
+          if (row < 0 || row >= ROWS || col < 0 || col >= COLS ||
+              distances[row][col] !== -1 || map[row][col] === 0 ||
+              map[row][col] === 4 || map[row][col] === 9) continue;
+          distances[row][col] = distances[current.row][current.col] + 1;
+          queue.push({ row, col });
+        }
+      }
+      return Infinity;
+    }
+
+    const [firstPlate, secondPlate] = FINAL_ESCAPE_PRESSURE_PLATES;
+    const routeOne = tileDistance(FINAL_ESCAPE_START, firstPlate) +
+      tileDistance(firstPlate, secondPlate) +
+      tileDistance(secondPlate, FINAL_ESCAPE_SWITCH) +
+      tileDistance(FINAL_ESCAPE_SWITCH, FINAL_ESCAPE_EXIT);
+    const routeTwo = tileDistance(FINAL_ESCAPE_START, secondPlate) +
+      tileDistance(secondPlate, firstPlate) +
+      tileDistance(firstPlate, FINAL_ESCAPE_SWITCH) +
+      tileDistance(FINAL_ESCAPE_SWITCH, FINAL_ESCAPE_EXIT);
+    const shortestDistance = Math.min(routeOne, routeTwo);
+    if (!Number.isFinite(shortestDistance) || totalTravelDistance <= 0) return 0;
+    return Math.min(100, Math.round((shortestDistance * TILE_SIZE / totalTravelDistance) * 100));
+  }
+
+  function getFinalStars(mappingPercent, routeEfficiency) {
+    if (mappingPercent >= 85 && routeEfficiency >= 65 && playerHealth === 3) return 3;
+    if (mappingPercent >= 55 && routeEfficiency >= 35) return 2;
+    return 1;
+  }
+
+  function formatCompletionTime(seconds) {
+    const wholeSeconds = Math.floor(seconds);
+    const mins = String(Math.floor(wholeSeconds / 60)).padStart(2, '0');
+    const secs = String(wholeSeconds % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
+  }
+
+  function unlockFinalRewards() {
+    level2Unlocked = true;
+    level3Unlocked = true;
+    level4Unlocked = true;
+    level5Unlocked = true;
+    level6Unlocked = true;
+    level7Unlocked = true;
+    level8Unlocked = true;
+    level9Unlocked = true;
+    level10Unlocked = true;
+    for (let level = 2; level <= 10; level++) {
+      localStorage.setItem(`ruinsMappingLevel${level}Unlocked`, 'true');
+    }
+    localStorage.setItem('ruinsMappingFinalRewardsUnlocked', 'true');
+    localStorage.setItem('ruinsMappingRewardEternalCartographer', 'true');
+    localStorage.setItem('ruinsMappingRewardTempleCrown', 'true');
+    updateLevelUnlockUI();
+  }
+
+  function showFinalVictory() {
+    if (!finalEscapeStats) return;
+    document.getElementById('complete-step').textContent = "FINAL ESCAPE COMPLETE";
+    completeTitle.textContent = "THE FINAL ESCAPE";
+    completeCopy.textContent = "Congratulations, explorer! You escaped the ancient temple and completed the expedition.";
+    document.getElementById('final-total-score').textContent = finalEscapeStats.totalScore;
+    document.getElementById('final-completion-time').textContent = finalEscapeStats.completionTime;
+    document.getElementById('final-mapping-percent').textContent = `${finalEscapeStats.mappingPercent}%`;
+    document.getElementById('final-route-efficiency').textContent = `${finalEscapeStats.routeEfficiency}%`;
+    document.getElementById('final-stars-earned').textContent =
+      `${'★'.repeat(finalEscapeStats.stars)}${'☆'.repeat(3 - finalEscapeStats.stars)} (${finalEscapeStats.stars}/3)`;
+    document.getElementById('final-victory-summary').classList.remove('hidden');
+    continueLevel2Btn.classList.add('hidden');
+    continueLevel3Btn.classList.add('hidden');
+    continueLevel4Btn.classList.add('hidden');
+    continueLevel5Btn.classList.add('hidden');
+    continueLevel6Btn.classList.add('hidden');
+    continueLevel7Btn.classList.add('hidden');
+    continueLevel8Btn.classList.add('hidden');
+    continueLevel9Btn.classList.add('hidden');
+    continueLevel10Btn.classList.add('hidden');
+    completePanel.classList.remove('hidden');
+  }
+
+  function drawFinalEscapeSequence() {
+    const progress = Math.min(1, finalEscapeElapsed / FINAL_ESCAPE_SEQUENCE_SECONDS);
+    const exitX = FINAL_ESCAPE_EXIT.col * TILE_SIZE + TILE_SIZE / 2;
+    const exitY = FINAL_ESCAPE_EXIT.row * TILE_SIZE + TILE_SIZE / 2;
+    ctx.save();
+    const shake = (1 - progress) * 5;
+    ctx.translate(Math.sin(time * 42) * shake, Math.cos(time * 37) * shake);
+    ctx.fillStyle = `rgba(9, 6, 3, ${0.08 + progress * 0.38})`;
+    ctx.fillRect(-10, -10, WIDTH + 20, HEIGHT + 20);
+
+    const portalRadius = 30 + progress * 270;
+    const portal = ctx.createRadialGradient(exitX, exitY, 8, exitX, exitY, portalRadius);
+    portal.addColorStop(0, `rgba(255, 242, 190, ${0.9 - progress * 0.25})`);
+    portal.addColorStop(0.35, `rgba(242, 184, 90, ${0.72 - progress * 0.3})`);
+    portal.addColorStop(1, 'rgba(242, 184, 90, 0)');
+    ctx.fillStyle = portal;
+    ctx.beginPath();
+    ctx.arc(exitX, exitY, portalRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(248, 198, 112, ${(1 - progress) * 0.7})`;
+    ctx.lineWidth = 3;
+    for (let ray = 0; ray < 12; ray++) {
+      const angle = ray * Math.PI / 6 + time * 0.25;
+      ctx.beginPath();
+      ctx.moveTo(exitX + Math.cos(angle) * 28, exitY + Math.sin(angle) * 28);
+      ctx.lineTo(exitX + Math.cos(angle) * (80 + progress * 500), exitY + Math.sin(angle) * (80 + progress * 500));
+      ctx.stroke();
+    }
+
+    const message = progress < 0.3 ? "THE TEMPLE SHUDDERS" :
+      progress < 0.68 ? "THE FINAL GATE IS OPEN" : "RUN, EXPLORER!";
+    ctx.textAlign = 'center';
+    ctx.font = '700 30px Cinzel, Georgia, serif';
+    ctx.fillStyle = `rgba(255, 225, 160, ${Math.min(1, 0.45 + progress)})`;
+    ctx.shadowColor = '#e2a853';
+    ctx.shadowBlur = 22;
+    ctx.fillText(message, WIDTH / 2, HEIGHT / 2 - 20);
+    ctx.shadowBlur = 0;
+    ctx.font = '600 13px Inter, sans-serif';
+    ctx.fillStyle = 'rgba(245, 232, 204, 0.9)';
+    ctx.fillText("ESCAPING THE ANCIENT TEMPLE", WIDTH / 2, HEIGHT / 2 + 14);
+    ctx.restore();
+  }
+
   function completeLevel() {
+    document.getElementById('final-victory-summary').classList.add('hidden');
     if (currentLevelIndex === 0 && !level2Unlocked) {
       level2Unlocked = true;
       localStorage.setItem('ruinsMappingLevel2Unlocked', 'true');
@@ -1113,6 +1347,35 @@
       localStorage.setItem('ruinsMappingLevel9Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX && !level10Unlocked) {
+      level10Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel10Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
+    if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) {
+      unlockFinalRewards();
+      const stats = getHUDStats();
+      const routeEfficiency = getFinalRouteEfficiency();
+      const stars = getFinalStars(stats.percent, routeEfficiency);
+      playerScore += Math.round(stats.percent * 4 + routeEfficiency * 5 + playerHealth * 100);
+      const bestStars = Math.max(Number(localStorage.getItem('ruinsMappingFinalStars')) || 0, stars);
+      localStorage.setItem('ruinsMappingFinalStars', String(bestStars));
+      finalEscapeStats = {
+        totalScore: playerScore,
+        completionTime: formatCompletionTime(levelTimer),
+        mappingPercent: stats.percent,
+        routeEfficiency,
+        stars
+      };
+      finalEscapeActive = true;
+      finalEscapeElapsed = 0;
+      levelComplete = true;
+      isPaused = true;
+      screenShake = 0;
+      document.getElementById('final-victory-summary').classList.add('hidden');
+      playBombSound();
+      return;
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -1133,7 +1396,9 @@
                   ? "Level 8 is unlocked. Cross the collapsing causeways, watch the countdowns, and reach the exit."
                   : currentLevelIndex === COLLAPSE_LEVEL_INDEX
                     ? "Level 9 is unlocked. Combine your mapping skills to survive the Hazard Storm."
-                    : "You survived the Hazard Storm. Well done, explorer!";
+                    : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+                      ? "Level 10 is unlocked. Enter the ancient temple for the Final Escape."
+                      : "You survived the Hazard Storm. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
@@ -1142,6 +1407,7 @@
     continueLevel7Btn.classList.toggle('hidden', currentLevelIndex !== 5);
     continueLevel8Btn.classList.toggle('hidden', currentLevelIndex !== 6);
     continueLevel9Btn.classList.toggle('hidden', currentLevelIndex !== COLLAPSE_LEVEL_INDEX);
+    continueLevel10Btn.classList.toggle('hidden', currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX);
     completePanel.classList.remove('hidden');
   }
 
@@ -1165,7 +1431,11 @@
       let prevX = player.x, prevY = player.y;
       if (!checkPlayerCollision(player.x + player.dx, player.y)) player.x += player.dx;
       if (!checkPlayerCollision(player.x, player.y + player.dy)) player.y += player.dy;
-      if (player.x !== prevX || player.y !== prevY) moveCount++;
+      const distanceMoved = Math.hypot(player.x - prevX, player.y - prevY);
+      if (distanceMoved > 0) {
+        moveCount++;
+        totalTravelDistance += distanceMoved;
+      }
       player.animTimer += 0.15;
     }
 
@@ -1291,6 +1561,9 @@
       statusEl.textContent = pressureDoorOpen ? "DOOR OPEN" :
         isPressureSwitchReady() ? "SWITCH READY" : `PLATES ${pressedCount}/2`;
       statusEl.className = pressureDoorOpen || isPressureSwitchReady() ? "hud-val secure" : "hud-val danger";
+    } else if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) {
+      statusEl.textContent = pressureDoorOpen ? "FINAL GATE OPEN" : "TEMPLE SEALED";
+      statusEl.className = pressureDoorOpen ? "hud-val secure" : "hud-val danger";
     } else if (currentLevelIndex === COLLAPSE_LEVEL_INDEX) {
       statusEl.textContent = Number.isFinite(stats.activeCollapseSeconds)
         ? `FALLING IN ${Math.max(0, stats.activeCollapseSeconds).toFixed(1)}s`
@@ -1348,17 +1621,19 @@
     const lostMaze = currentLevelIndex === 3;
     const darkRuins = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
     const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
+    const finalEscape = currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX;
     const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
-    cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : collapseLevel ? '#5b4335' : '#40594b');
-    cavern.addColorStop(0.52, darkRuins ? '#11111e' : lostMaze ? '#211c2a' : collapseLevel ? '#241811' : '#172b25');
-    cavern.addColorStop(1, darkRuins ? '#03030a' : lostMaze ? '#09070d' : collapseLevel ? '#080605' : '#070d0c');
+    cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : finalEscape ? '#66502f' : collapseLevel ? '#5b4335' : '#40594b');
+    cavern.addColorStop(0.52, darkRuins ? '#11111e' : lostMaze ? '#211c2a' : finalEscape ? '#2b2114' : collapseLevel ? '#241811' : '#172b25');
+    cavern.addColorStop(1, darkRuins ? '#03030a' : lostMaze ? '#09070d' : finalEscape ? '#080604' : collapseLevel ? '#080605' : '#070d0c');
     ctx.fillStyle = cavern;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     ctx.fillStyle = darkRuins
       ? 'rgba(142, 128, 181, 0.1)'
       : lostMaze ? 'rgba(151, 119, 164, 0.14)'
-        : collapseLevel ? 'rgba(189, 121, 76, 0.12)' : 'rgba(95, 135, 104, 0.16)';
+        : finalEscape ? 'rgba(218, 164, 83, 0.14)'
+          : collapseLevel ? 'rgba(189, 121, 76, 0.12)' : 'rgba(95, 135, 104, 0.16)';
     for (let i = 0; i < 10; i++) {
       const x = (i * 127 + 31) % WIDTH;
       const y = (i * 83 + 17) % HEIGHT;
@@ -1386,7 +1661,9 @@
   }
 
   function isMovingHazardThreatAt(row, col) {
-    return (currentLevelIndex === 4 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) &&
+    return (currentLevelIndex === 4 ||
+      currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+      currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) &&
       movingHazards.some(hazard => {
       const current = hazard.route[hazard.routeIndex];
       const next = hazard.route[(hazard.routeIndex + 1) % hazard.route.length];
@@ -1429,7 +1706,9 @@
   }
 
   function drawMovingHazards() {
-    if (currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) return;
+    if (currentLevelIndex !== 4 &&
+        currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX &&
+        currentLevelIndex !== FINAL_ESCAPE_LEVEL_INDEX) return;
 
     movingHazards.forEach(hazard => {
       const current = hazard.route[hazard.routeIndex];
@@ -1503,7 +1782,8 @@
     }
     const darkRuins = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
     const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
-    ctx.fillStyle = darkRuins ? '#03030a' : collapseLevel ? '#100a08' : '#07100d';
+    const finalEscape = currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX;
+    ctx.fillStyle = darkRuins ? '#03030a' : finalEscape ? '#100b06' : collapseLevel ? '#100a08' : '#07100d';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     const map = levelsData[currentLevelIndex].map;
 
@@ -1548,14 +1828,25 @@
             ? (inVision ? '#211f31' : '#0b0b16')
             : lostMaze
               ? (inVision ? '#292431' : '#17141d')
-              : collapseLevel
+              : finalEscape
+                ? (inVision ? '#392b1b' : '#1c150c')
+                : collapseLevel
                 ? (inVision ? '#34251d' : '#1c1410')
                 : (inVision ? '#14211c' : '#0c1411');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = darkRuins ? '#3d3852' : lostMaze ? '#484151' : collapseLevel ? '#4a3428' : '#1b3027';
+          ctx.strokeStyle = darkRuins ? '#3d3852' : lostMaze ? '#484151' : finalEscape ? '#70552e' : collapseLevel ? '#4a3428' : '#1b3027';
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
-          if (darkRuins) {
+          if (finalEscape) {
+            ctx.strokeStyle = 'rgba(230, 190, 119, 0.2)';
+            ctx.strokeRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+            if ((r + c) % 4 === 0) {
+              ctx.fillStyle = 'rgba(235, 190, 112, 0.35)';
+              ctx.beginPath();
+              ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else if (darkRuins) {
             ctx.strokeStyle = 'rgba(165, 151, 196, 0.14)';
             ctx.beginPath();
             ctx.moveTo(x + 4, y + 10);
@@ -1583,7 +1874,9 @@
             ? (inVision ? ((r + c) % 2 === 0 ? '#302d42' : '#29263a') : '#100f1b')
             : currentLevelIndex === 3
               ? (inVision ? ((r + c) % 2 === 0 ? '#393541' : '#302d38') : '#211f27')
-              : collapseLevel
+              : finalEscape
+                ? (inVision ? ((r + c) % 2 === 0 ? '#55432b' : '#4a3924') : '#2a2014')
+                : collapseLevel
                 ? (inVision ? ((r + c) % 2 === 0 ? '#45342a' : '#3b2b22') : '#241a15')
                 : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -1591,7 +1884,8 @@
             ? 'rgba(174, 160, 205, 0.18)'
             : currentLevelIndex === 3
               ? 'rgba(180, 161, 185, 0.17)'
-              : collapseLevel ? 'rgba(211, 157, 118, 0.2)' : 'rgba(131, 171, 137, 0.16)';
+              : finalEscape ? 'rgba(238, 198, 123, 0.22)'
+                : collapseLevel ? 'rgba(211, 157, 118, 0.2)' : 'rgba(131, 171, 137, 0.16)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
         } else if (tile === 12) {
           const plateIndex = getPressurePlateIndex(r, c);
@@ -1720,7 +2014,9 @@
         } else if (tile === 8) {
           ctx.fillStyle = collapseLevel
             ? (inVision ? '#4a382c' : '#2c211a')
-            : inVision ? '#343d32' : '#202a24';
+            : finalEscape
+              ? (inVision ? '#6b4c29' : '#2e2112')
+              : inVision ? '#343d32' : '#202a24';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           const crackPulse = collapseState === 1 ? 2 + Math.sin(time * 16) * 0.6 : 2;
           ctx.strokeStyle = collapseState === 1 ? '#ffb17a' : '#6f5845';
@@ -1743,7 +2039,9 @@
             ctx.lineWidth = 2;
             ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           }
-          if ((currentLevelIndex === COLLAPSE_LEVEL_INDEX || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) &&
+          if ((currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
+              currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+              currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) &&
               collapseState === 1) {
             ctx.fillStyle = 'rgba(24, 14, 11, 0.82)';
             ctx.fillRect(x + 4, y + 2, TILE_SIZE - 8, 13);
@@ -1754,9 +2052,11 @@
             ctx.textAlign = 'start';
           }
         } else if (tile === 3) {
-          ctx.fillStyle = darkRuins ? '#302d42' : currentLevelIndex === 3 ? '#393541' : '#263a30';
+          ctx.fillStyle = darkRuins ? '#302d42' : finalEscape ? '#574322' : currentLevelIndex === 3 ? '#393541' : '#263a30';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = darkRuins
+          ctx.fillStyle = finalEscape
+            ? `rgba(255, 213, 128, ${0.72 + Math.sin(time * 4) * 0.18})`
+            : darkRuins
             ? `rgba(255, 195, 117, ${0.62 + Math.sin(time * 3) * 0.12})`
             : 'rgba(229, 195, 126, 0.78)';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
@@ -1833,7 +2133,9 @@
       ctx.beginPath();
       ctx.ellipse(cx, cy - progress * 12, 9 + progress * 25, 4 + progress * 11, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (currentLevelIndex === COLLAPSE_LEVEL_INDEX || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
+      if (currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
+          currentLevelIndex === HAZARD_STORM_LEVEL_INDEX ||
+          currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) {
         ctx.fillStyle = '#b99b78';
         for (let shard = 0; shard < 4; shard++) {
           const angle = shard * Math.PI / 2 + Math.PI / 4;
@@ -1890,8 +2192,16 @@
     if (!gameStarted) {
       drawBackground();
     } else {
+      if (finalEscapeActive) {
+        finalEscapeElapsed += dt;
+        if (finalEscapeElapsed >= FINAL_ESCAPE_SEQUENCE_SECONDS) {
+          finalEscapeActive = false;
+          showFinalVictory();
+        }
+      }
       updatePlayer(dt);
       drawGameArena();
+      if (finalEscapeActive) drawFinalEscapeSequence();
       updateHUDDOM();
     }
   }
@@ -1936,6 +2246,7 @@
   const continueLevel7Btn = document.getElementById('continue-level7-btn');
   const continueLevel8Btn = document.getElementById('continue-level8-btn');
   const continueLevel9Btn = document.getElementById('continue-level9-btn');
+  const continueLevel10Btn = document.getElementById('continue-level10-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
@@ -1944,6 +2255,7 @@
   const level7Btn = document.getElementById('level7-btn');
   const level8Btn = document.getElementById('level8-btn');
   const level9Btn = document.getElementById('level9-btn');
+  const level10Btn = document.getElementById('level10-btn');
   const stormWarningEl = document.getElementById('hud-storm-warning');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
@@ -1972,6 +2284,8 @@
     level8Btn.textContent = level8Unlocked ? "Level 8 · Collapse" : "Level 8 · Locked";
     level9Btn.disabled = !level9Unlocked;
     level9Btn.textContent = level9Unlocked ? "Level 9 · Hazard Storm" : "Level 9 · Locked";
+    level10Btn.disabled = !level10Unlocked;
+    level10Btn.textContent = level10Unlocked ? "Level 10 · The Final Escape" : "Level 10 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1993,15 +2307,19 @@
               ? createPressurePlatesMap()
               : currentLevelIndex === COLLAPSE_LEVEL_INDEX
                 ? createCollapseMap()
-              : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
-                ? createHazardStormMap()
-                : createBrokenFloorMap(currentLevelIndex);
+                : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+                  ? createHazardStormMap()
+                  : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+                    ? createFinalEscapeMap()
+                    : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     movingHazards = currentLevelIndex === 4
       ? createMovingHazards()
       : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
         ? createHazardStormPatrols()
-        : [];
+        : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+          ? createFinalEscapePatrols()
+          : [];
     movingHazardCooldown = 0;
     darkRuinsLanternCollected = false;
     pressurePuzzleClueMapped = false;
@@ -2017,8 +2335,12 @@
     levelComplete = false;
     levelTimer = 0;
     moveCount = 0;
+    totalTravelDistance = 0;
     playerScore = 1000;
     playerHealth = 3;
+    finalEscapeActive = false;
+    finalEscapeElapsed = 0;
+    finalEscapeStats = null;
     screenShake = 0;
     warningMessage = "";
     warningTimer = 0;
@@ -2046,6 +2368,8 @@
     continueLevel7Btn.classList.add('hidden');
     continueLevel8Btn.classList.add('hidden');
     continueLevel9Btn.classList.add('hidden');
+    continueLevel10Btn.classList.add('hidden');
+    document.getElementById('final-victory-summary').classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
       : currentLevelIndex === 4
@@ -2058,7 +2382,9 @@
               ? "Cross the collapsing causeways, watch each floor's countdown, and reach the exit before your routes disappear."
               : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
                 ? "Map the maze in the dark, track fixed patrols, avoid hidden spikes, cross collapsing floors, and activate both plates to open the exit gate."
-              : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
+                : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+                  ? "Escape the ancient temple: map its chambers, avoid patrols and traps, activate both altar plates, open the final seal, and reach the exit before the floors collapse."
+                  : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
@@ -2111,6 +2437,14 @@
       "Cracked floors collapse 1.8 seconds after you step on them. Safe landings and several routes let you adapt.",
       "Use the HUD warning strip to track patrols, floor timers, mapped spikes, plates, and health. The hazards are fixed and learnable."
     ];
+    const finalEscapeTutorial = [
+      "The ancient temple is collapsing. Reach the final exit through four connected chambers while its patrols and hidden traps guard the way.",
+      "Move with W, A, S, D or the Arrow Keys. Map the chambers with SPACE to reveal traps, cracked floors, the rune, and altar plates.",
+      "The sentinels follow predictable loops and show a warning before each move. Watch their marked next tile and time your crossing.",
+      "Map the rune and both altar plates, step on each plate, then stand beside the temple mechanism and press E to open the sealed gate.",
+      "Cracked floors collapse 1.8 seconds after you step on them. Safe loops provide alternate ways around hazards and fallen tiles.",
+      "Reach the glowing exit to trigger the final escape sequence. Your victory screen records score, time, mapping, route efficiency, and stars."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
     tutorialText.textContent = currentLevelIndex === 3
@@ -2125,7 +2459,9 @@
               ? collapseTutorial[tutorialIndex]
               : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
                 ? hazardStormTutorial[tutorialIndex]
-                : step.text;
+                : currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+                  ? finalEscapeTutorial[tutorialIndex]
+                  : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -2187,6 +2523,9 @@
   level9Btn.addEventListener('click', () => {
     if (level9Unlocked) startGame(true, HAZARD_STORM_LEVEL_INDEX);
   });
+  level10Btn.addEventListener('click', () => {
+    if (level10Unlocked) startGame(true, FINAL_ESCAPE_LEVEL_INDEX);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
@@ -2195,6 +2534,7 @@
   continueLevel7Btn.addEventListener('click', () => { startGame(false, 6); });
   continueLevel8Btn.addEventListener('click', () => { startGame(false, COLLAPSE_LEVEL_INDEX); });
   continueLevel9Btn.addEventListener('click', () => { startGame(false, HAZARD_STORM_LEVEL_INDEX); });
+  continueLevel10Btn.addEventListener('click', () => { startGame(false, FINAL_ESCAPE_LEVEL_INDEX); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
