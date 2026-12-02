@@ -65,50 +65,67 @@
     return map;
   }
 
-  function hasSafeRoute(map) {
+  function hasMultipleSafeRoutes(map) {
     const start = { row: 2, col: 2 };
     const exit = { row: 12, col: 22 };
     const visited = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
-    const queue = [start];
     visited[start.row][start.col] = true;
+    let routeCount = 0;
 
-    for (let index = 0; index < queue.length; index++) {
-      const { row, col } = queue[index];
-      if (row === exit.row && col === exit.col) return true;
+    function search(row, col) {
+      if (row === exit.row && col === exit.col) {
+        routeCount++;
+        return;
+      }
       for (const [nextRow, nextCol] of [[row - 1, col], [row + 1, col], [row, col - 1], [row, col + 1]]) {
         if (nextRow < 0 || nextRow >= ROWS || nextCol < 0 || nextCol >= COLS ||
             visited[nextRow][nextCol] || map[nextRow][nextCol] === 0 ||
             map[nextRow][nextCol] === 4 || map[nextRow][nextCol] === 9) continue;
         visited[nextRow][nextCol] = true;
-        queue.push({ row: nextRow, col: nextCol });
+        search(nextRow, nextCol);
+        visited[nextRow][nextCol] = false;
+        if (routeCount >= 2) return;
       }
     }
-    return false;
+    search(start.row, start.col);
+    return routeCount >= 2;
   }
 
-  function addRandomSpikeTraps(map) {
+  const lastSpikeTrapLayouts = [];
+
+  function addRandomSpikeTraps(map, levelIndex) {
     const candidates = [];
     for (let row = 0; row < ROWS; row++) {
       for (let col = 0; col < COLS; col++) {
         if (map[row][col] === 1) candidates.push({ row, col });
       }
     }
-    for (let index = candidates.length - 1; index > 0; index--) {
-      const swapIndex = Math.floor(Math.random() * (index + 1));
-      [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
-    }
 
-    let placed = 0;
-    for (const { row, col } of candidates) {
-      map[row][col] = 9;
-      if (hasSafeRoute(map)) {
-        placed++;
-        if (placed === 4) return;
-      } else {
-        map[row][col] = 1;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      for (let index = candidates.length - 1; index > 0; index--) {
+        const swapIndex = Math.floor(Math.random() * (index + 1));
+        [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
       }
+
+      const placed = [];
+      for (const { row, col } of candidates) {
+        map[row][col] = 9;
+        if (hasMultipleSafeRoutes(map)) {
+          placed.push({ row, col });
+          if (placed.length === 4) break;
+        } else {
+          map[row][col] = 1;
+        }
+      }
+
+      const layout = placed.map(({ row, col }) => `${row},${col}`).sort().join('|');
+      if (placed.length === 4 && layout !== lastSpikeTrapLayouts[levelIndex]) {
+        lastSpikeTrapLayouts[levelIndex] = layout;
+        return;
+      }
+      placed.forEach(({ row, col }) => { map[row][col] = 1; });
     }
-    throw new Error(`Unable to place four solvable spike traps on level ${currentLevelIndex + 1}.`);
+    throw new Error(`Unable to create a new spike-trap layout with multiple safe routes for level ${levelIndex + 1}.`);
   }
 
   const levelsData = [
@@ -217,7 +234,7 @@
     },
     {
       title: "Map and Scan",
-      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Scanning reveals spike-trap warnings and unstable cracked tiles before you step on them. Sprung traps deal damage once, but won't send you back to the start."
+      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Scanning reveals hidden spike traps and unstable cracked tiles before you step on them."
     },
     {
       title: "Mark a Safe Route",
@@ -413,6 +430,7 @@
           player.x = SPAWN_X;
           player.y = SPAWN_Y;
           triggerWarning("FLOOR COLLAPSED! HEALTH -1");
+          if (playerHealth === 0) showGameOver();
         }
       }
     }
@@ -451,7 +469,18 @@
       playerHealth = Math.max(0, playerHealth - 1);
       playerScore = Math.max(0, playerScore - 150);
       triggerWarning(isSpikeTrap(tile) ? "SPIKE TRAP SPRUNG! HEALTH -1" : "TRAP TRIGGERED! HEALTH -1");
+      if (playerHealth === 0) showGameOver();
     }
+  }
+
+  function showGameOver() {
+    levelComplete = true;
+    isPaused = true;
+    document.getElementById('complete-step').textContent = "EXPEDITION OVER";
+    completeTitle.textContent = "Expedition Over";
+    completeCopy.textContent = "Your health is depleted. Replay the level or return to the main menu.";
+    continueLevel2Btn.classList.add('hidden');
+    completePanel.classList.remove('hidden');
   }
 
   function completeLevel() {
@@ -462,6 +491,7 @@
     }
     levelComplete = true;
     isPaused = true;
+    document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
     completeTitle.textContent = levelsData[currentLevelIndex].name;
     completeCopy.textContent = currentLevelIndex === 0
       ? "Level 2 is unlocked. Continue your expedition in the Sunken Atrium."
@@ -493,7 +523,9 @@
     }
 
     checkTrapActivation();
+    if (levelComplete) return;
     updateCollapsingTiles(dt);
+    if (levelComplete) return;
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
@@ -889,7 +921,7 @@
   function resetLevel(levelIndex) {
     currentLevelIndex = levelIndex;
     levelsData[currentLevelIndex].map = createBrokenFloorMap(currentLevelIndex);
-    addRandomSpikeTraps(levelsData[currentLevelIndex].map);
+    addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     gameStarted = false;
     isPaused = false;
     levelComplete = false;

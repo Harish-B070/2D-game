@@ -9,6 +9,8 @@
 
 * { box-sizing: border-box; }
 
+.hidden { display: none !important; }
+
 html, body { min-height: 100%; }
 
 body {
