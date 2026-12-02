@@ -24,6 +24,9 @@
   const TILE_SIZE = 40;
   const COLS = WIDTH / TILE_SIZE;
   const ROWS = HEIGHT / TILE_SIZE;
+  const MOVING_HAZARD_STEP_SECONDS = 2.4;
+  const MOVING_HAZARD_WARNING_SECONDS = 0.9;
+  const MOVING_HAZARD_ANIMATION_SECONDS = 0.3;
 
   function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -186,6 +189,67 @@
     return map;
   }
 
+  function createMovingDangerMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 22], [7, 2, 7, 22], [12, 2, 12, 22],
+      [2, 2, 12, 2], [2, 7, 12, 7], [2, 12, 12, 12],
+      [2, 17, 12, 17], [2, 22, 12, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+    map[2][2] = 2;
+    map[12][22] = 3;
+    if (!hasMultipleSafeRoutes(map)) {
+      throw new Error('Generated Moving Danger level has no multiple safe routes.');
+    }
+    return map;
+  }
+
+  function createLinePath(row1, col1, row2, col2) {
+    const path = [];
+    const rowStep = Math.sign(row2 - row1);
+    const colStep = Math.sign(col2 - col1);
+    let row = row1;
+    let col = col1;
+    while (true) {
+      path.push({ row, col });
+      if (row === row2 && col === col2) return path;
+      row += rowStep;
+      col += colStep;
+    }
+  }
+
+  function createPatrol(path, initialDelay) {
+    const route = path.concat(path.slice(1, -1).reverse());
+    return {
+      route,
+      routeIndex: 0,
+      secondsUntilMove: initialDelay,
+      warningShown: false,
+      previousPosition: route[0],
+      animationRemaining: 0
+    };
+  }
+
+  function createMovingHazards() {
+    return [
+      createPatrol(createLinePath(7, 4, 7, 10), 2.2),
+      createPatrol(createLinePath(3, 12, 11, 12), 2.75),
+      createPatrol(createLinePath(12, 7, 12, 17), 3.3)
+    ];
+  }
+
   const lastSpikeTrapLayouts = [];
 
   function addRandomSpikeTraps(map, levelIndex) {
@@ -240,6 +304,11 @@
       name: "4 - The Lost Maze",
       difficulty: "NORMAL",
       map: createLostMazeMap()
+    },
+    {
+      name: "5 - Moving Danger",
+      difficulty: "NORMAL TO HARD",
+      map: createMovingDangerMap()
     }
   ];
 
@@ -247,11 +316,14 @@
   let level2Unlocked = localStorage.getItem('ruinsMappingLevel2Unlocked') === 'true';
   let level3Unlocked = localStorage.getItem('ruinsMappingLevel3Unlocked') === 'true';
   let level4Unlocked = localStorage.getItem('ruinsMappingLevel4Unlocked') === 'true';
+  let level5Unlocked = localStorage.getItem('ruinsMappingLevel5Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
   let activatedTrapsGrid = [];
   let trapAnimationGrid = [];
+  let movingHazards = [];
+  let movingHazardCooldown = 0;
   let collapseStatesGrid = [];
   let collapseTimersGrid = [];
   let collapseEffects = [];
@@ -444,7 +516,8 @@
     for (let pt of plannedRoute) {
       if (map[pt.row][pt.col] === 3) reachesExit = true;
       if (mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1 ||
-          collapseStatesGrid[pt.row][pt.col] === 2) {
+          collapseStatesGrid[pt.row][pt.col] === 2 ||
+          isMovingHazardThreatAt(pt.row, pt.col)) {
         passesKnownDanger = true;
       }
     }
@@ -583,6 +656,45 @@
     }
   }
 
+  function updateMovingHazards(dt) {
+    if (currentLevelIndex !== 4) return;
+    movingHazardCooldown = Math.max(0, movingHazardCooldown - dt);
+
+    movingHazards.forEach(hazard => {
+      hazard.secondsUntilMove -= dt;
+      hazard.animationRemaining = Math.max(0, hazard.animationRemaining - dt);
+      if (hazard.secondsUntilMove <= 0) {
+        hazard.previousPosition = hazard.route[hazard.routeIndex];
+        hazard.routeIndex = (hazard.routeIndex + 1) % hazard.route.length;
+        hazard.secondsUntilMove += MOVING_HAZARD_STEP_SECONDS;
+        hazard.warningShown = false;
+        hazard.animationRemaining = MOVING_HAZARD_ANIMATION_SECONDS;
+      }
+      if (hazard.secondsUntilMove <= MOVING_HAZARD_WARNING_SECONDS && !hazard.warningShown) {
+        hazard.warningShown = true;
+        triggerWarning("PATROL WARNING: HAZARD MOVES TO THE HIGHLIGHTED TILE");
+      }
+    });
+  }
+
+  function checkMovingHazardCollision() {
+    if (currentLevelIndex !== 4 || movingHazardCooldown > 0) return;
+    const row = Math.floor(player.y / TILE_SIZE);
+    const col = Math.floor(player.x / TILE_SIZE);
+    const collision = movingHazards.some(hazard => {
+      const position = hazard.route[hazard.routeIndex];
+      return position.row === row && position.col === col;
+    });
+    if (!collision) return;
+
+    movingHazardCooldown = 1.4;
+    screenShake = 9;
+    playerHealth = Math.max(0, playerHealth - 1);
+    playerScore = Math.max(0, playerScore - 120);
+    triggerWarning("MOVING HAZARD HIT! MOVE TO A CLEAR TILE");
+    if (playerHealth === 0) showGameOver();
+  }
+
   function showGameOver() {
     levelComplete = true;
     isPaused = true;
@@ -592,6 +704,7 @@
     continueLevel2Btn.classList.add('hidden');
     continueLevel3Btn.classList.add('hidden');
     continueLevel4Btn.classList.add('hidden');
+    continueLevel5Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -611,6 +724,11 @@
       localStorage.setItem('ruinsMappingLevel4Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 3 && !level5Unlocked) {
+      level5Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel5Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -621,10 +739,13 @@
         ? "Level 3 is unlocked. Enter Hidden Traps and map a safe route to the exit."
         : currentLevelIndex === 2
           ? "Level 4 is unlocked. Enter the Lost Maze and find the distant exit."
-          : "You escaped the Lost Maze. Well done, explorer!";
+          : currentLevelIndex === 3
+            ? "Level 5 is unlocked. Learn the patrol patterns and adapt your route through Moving Danger."
+            : "You made it through Moving Danger. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
+    continueLevel5Btn.classList.toggle('hidden', currentLevelIndex !== 3);
     completePanel.classList.remove('hidden');
   }
 
@@ -651,6 +772,9 @@
     }
 
     checkTrapActivation();
+    if (levelComplete) return;
+    updateMovingHazards(dt);
+    checkMovingHazardCollision();
     if (levelComplete) return;
     updateCollapsingTiles(dt);
     if (levelComplete) return;
@@ -727,7 +851,10 @@
     document.getElementById('hud-mapped').textContent = `${stats.percent}%`;
     
     const statusEl = document.getElementById('hud-status');
-    if (stats.dangersDiscovered > 0) {
+    if (currentLevelIndex === 4) {
+      statusEl.textContent = "PATROLS ACTIVE";
+      statusEl.className = "hud-val danger";
+    } else if (stats.dangersDiscovered > 0) {
       statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
     } else {
@@ -772,6 +899,16 @@
     ctx.restore();
   }
 
+  function isMovingHazardThreatAt(row, col) {
+    return currentLevelIndex === 4 && movingHazards.some(hazard => {
+      const current = hazard.route[hazard.routeIndex];
+      const next = hazard.route[(hazard.routeIndex + 1) % hazard.route.length];
+      return (current.row === row && current.col === col) ||
+        (hazard.secondsUntilMove <= MOVING_HAZARD_WARNING_SECONDS &&
+          next.row === row && next.col === col);
+    });
+  }
+
   function drawPlannedRoute() {
     if (plannedRoute.length === 0) return;
     ctx.save();
@@ -781,7 +918,8 @@
       if (collapseStatesGrid[pt.row][pt.col] === 2) return;
       const isDanger = mappedStatusGrid[pt.row][pt.col] === 2 ||
         activatedTrapsGrid[pt.row][pt.col] === 1 ||
-        levelsData[currentLevelIndex].map[pt.row][pt.col] === 8;
+        levelsData[currentLevelIndex].map[pt.row][pt.col] === 8 ||
+        isMovingHazardThreatAt(pt.row, pt.col);
       ctx.fillStyle = isDanger ? 'rgba(231, 76, 60, 0.4)' : 'rgba(0, 210, 255, 0.25)';
       ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
       ctx.strokeStyle = isDanger ? '#ff4d4d' : '#00e5ff';
@@ -801,6 +939,57 @@
       ctx.stroke(); ctx.setLineDash([]);
     }
     ctx.restore();
+  }
+
+  function drawMovingHazards() {
+    if (currentLevelIndex !== 4) return;
+
+    movingHazards.forEach(hazard => {
+      const current = hazard.route[hazard.routeIndex];
+      const next = hazard.route[(hazard.routeIndex + 1) % hazard.route.length];
+      if (exploredGrid[current.row][current.col] === 1) {
+        const progress = 1 - hazard.animationRemaining / MOVING_HAZARD_ANIMATION_SECONDS;
+        const from = hazard.previousPosition;
+        const centerX = (from.col + (current.col - from.col) * progress) * TILE_SIZE + TILE_SIZE / 2;
+        const centerY = (from.row + (current.row - from.row) * progress) * TILE_SIZE + TILE_SIZE / 2;
+        const pulse = 0.8 + Math.sin(time * 7) * 0.15;
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.rotate(time * 2.4);
+        ctx.fillStyle = `rgba(218, 61, 48, ${pulse})`;
+        ctx.strokeStyle = '#ffb36b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        for (let spike = 0; spike < 4; spike++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(-4, -10);
+          ctx.lineTo(0, -19);
+          ctx.lineTo(4, -10);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (hazard.secondsUntilMove <= MOVING_HAZARD_WARNING_SECONDS &&
+          exploredGrid[next.row][next.col] === 1) {
+        const warningPulse = 0.55 + Math.sin(time * 12) * 0.3;
+        const x = next.col * TILE_SIZE;
+        const y = next.row * TILE_SIZE;
+        ctx.fillStyle = `rgba(255, 183, 74, ${warningPulse * 0.28})`;
+        ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+        ctx.strokeStyle = `rgba(255, 183, 74, ${warningPulse})`;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+        ctx.fillStyle = '#ffe1a3';
+        ctx.font = 'bold 14px Inter, sans-serif';
+        ctx.fillText('!', x + 7, y + 17);
+      }
+    });
   }
 
   function drawGameArena() {
@@ -995,6 +1184,7 @@
     });
 
     drawPlannedRoute();
+    drawMovingHazards();
     drawPlayer();
 
     if (plannedRoute.length > 0) {
@@ -1063,9 +1253,11 @@
   const continueLevel2Btn = document.getElementById('continue-level2-btn');
   const continueLevel3Btn = document.getElementById('continue-level3-btn');
   const continueLevel4Btn = document.getElementById('continue-level4-btn');
+  const continueLevel5Btn = document.getElementById('continue-level5-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
+  const level5Btn = document.getElementById('level5-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -1083,6 +1275,8 @@
     level3Btn.textContent = level3Unlocked ? "Level 3 · Hidden Traps" : "Level 3 · Locked";
     level4Btn.disabled = !level4Unlocked;
     level4Btn.textContent = level4Unlocked ? "Level 4 · The Lost Maze" : "Level 4 · Locked";
+    level5Btn.disabled = !level5Unlocked;
+    level5Btn.textContent = level5Unlocked ? "Level 5 · Moving Danger" : "Level 5 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1096,8 +1290,12 @@
       ? createHiddenTrapsMap()
       : currentLevelIndex === 3
         ? createLostMazeMap()
-        : createBrokenFloorMap(currentLevelIndex);
+        : currentLevelIndex === 4
+          ? createMovingDangerMap()
+          : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
+    movingHazards = currentLevelIndex === 4 ? createMovingHazards() : [];
+    movingHazardCooldown = 0;
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
@@ -1124,9 +1322,12 @@
     continueLevel2Btn.classList.add('hidden');
     continueLevel3Btn.classList.add('hidden');
     continueLevel4Btn.classList.add('hidden');
+    continueLevel5Btn.classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
-      : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
+      : currentLevelIndex === 4
+        ? "Watch the patrols, follow their warnings, and time your route to the exit."
+        : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
@@ -1139,9 +1340,21 @@
       "Right-click and drag across walkable tiles to mark your route. Explore dead ends carefully; shortcuts connect distant passages.",
       "Navigate the mapped maze and reach the glowing exit at the far end."
     ];
+    const movingDangerTutorial = [
+      "Moving hazards patrol fixed loops. Watch their warning markers and find a safe route to the exit.",
+      "Move with W, A, S, D or the Arrow Keys. Contact with a patrol costs health.",
+      "Explore the passages; active patrols are visible when nearby.",
+      "The highlighted tile shows where a patrol will move next. Its route repeats in the same order.",
+      "Each patrol flashes before moving. Wait for a safe opening or use another corridor.",
+      "Remember the patrol cycles and adapt your route to reach the exit."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
-    tutorialText.textContent = currentLevelIndex === 3 ? lostMazeTutorial[tutorialIndex] : step.text;
+    tutorialText.textContent = currentLevelIndex === 3
+      ? lostMazeTutorial[tutorialIndex]
+      : currentLevelIndex === 4
+        ? movingDangerTutorial[tutorialIndex]
+        : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -1188,9 +1401,13 @@
   level4Btn.addEventListener('click', () => {
     if (level4Unlocked) startGame(true, 3);
   });
+  level5Btn.addEventListener('click', () => {
+    if (level5Unlocked) startGame(true, 4);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
+  continueLevel5Btn.addEventListener('click', () => { startGame(false, 4); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
