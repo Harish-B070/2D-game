@@ -65,6 +65,52 @@
     return map;
   }
 
+  function hasSafeRoute(map) {
+    const start = { row: 2, col: 2 };
+    const exit = { row: 12, col: 22 };
+    const visited = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+    const queue = [start];
+    visited[start.row][start.col] = true;
+
+    for (let index = 0; index < queue.length; index++) {
+      const { row, col } = queue[index];
+      if (row === exit.row && col === exit.col) return true;
+      for (const [nextRow, nextCol] of [[row - 1, col], [row + 1, col], [row, col - 1], [row, col + 1]]) {
+        if (nextRow < 0 || nextRow >= ROWS || nextCol < 0 || nextCol >= COLS ||
+            visited[nextRow][nextCol] || map[nextRow][nextCol] === 0 ||
+            map[nextRow][nextCol] === 4 || map[nextRow][nextCol] === 9) continue;
+        visited[nextRow][nextCol] = true;
+        queue.push({ row: nextRow, col: nextCol });
+      }
+    }
+    return false;
+  }
+
+  function addRandomSpikeTraps(map) {
+    const candidates = [];
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (map[row][col] === 1) candidates.push({ row, col });
+      }
+    }
+    for (let index = candidates.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
+    }
+
+    let placed = 0;
+    for (const { row, col } of candidates) {
+      map[row][col] = 9;
+      if (hasSafeRoute(map)) {
+        placed++;
+        if (placed === 4) return;
+      } else {
+        map[row][col] = 1;
+      }
+    }
+    throw new Error(`Unable to place four solvable spike traps on level ${currentLevelIndex + 1}.`);
+  }
+
   const levelsData = [
     {
       name: "1 - The Broken Floor",
@@ -84,6 +130,7 @@
   let mappedStatusGrid = [];
   let mappingAnimations = [];
   let activatedTrapsGrid = [];
+  let trapAnimationGrid = [];
   let collapseStatesGrid = [];
   let collapseTimersGrid = [];
   let collapseEffects = [];
@@ -97,18 +144,20 @@
     mappedStatusGrid = [];
     mappingAnimations = [];
     activatedTrapsGrid = [];
+    trapAnimationGrid = [];
     collapseStatesGrid = [];
     collapseTimersGrid = [];
     collapseEffects = [];
     plannedRoute = [];
 
     for (let r = 0; r < ROWS; r++) {
-      let expRow = [], statusRow = [], animRow = [], trigRow = [], collapseRow = [], timerRow = [];
+      let expRow = [], statusRow = [], animRow = [], trigRow = [], trapAnimRow = [], collapseRow = [], timerRow = [];
       for (let c = 0; c < COLS; c++) {
         expRow.push(0);
         statusRow.push(0);
         animRow.push(0);
         trigRow.push(0);
+        trapAnimRow.push(0);
         collapseRow.push(0);
         timerRow.push(0);
       }
@@ -116,6 +165,7 @@
       mappedStatusGrid.push(statusRow);
       mappingAnimations.push(animRow);
       activatedTrapsGrid.push(trigRow);
+      trapAnimationGrid.push(trapAnimRow);
       collapseStatesGrid.push(collapseRow);
       collapseTimersGrid.push(timerRow);
     }
@@ -167,11 +217,11 @@
     },
     {
       title: "Map and Scan",
-      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Scanning reveals safe floors, traps, and unstable cracked tiles."
+      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Scanning reveals spike-trap warnings and unstable cracked tiles before you step on them. Sprung traps deal damage once, but won't send you back to the start."
     },
     {
       title: "Mark a Safe Route",
-      text: "Right-click and drag across walkable tiles to mark your route. Shift-click also adds a tile. Press C or use Clear Route to erase it."
+      text: "Right-click and drag across walkable tiles to mark your route. Spike traps move each time you restart, so explore and scan before choosing one of the safe routes."
     },
     {
       title: "Reach the Exit",
@@ -280,7 +330,8 @@
     return { reachesExit, passesKnownDanger };
   }
 
-  function isDangerousTileType(tile) { return tile === 5 || tile === 6 || tile === 7; }
+  function isDangerousTileType(tile) { return tile === 5 || tile === 6 || tile === 7 || tile === 9; }
+  function isSpikeTrap(tile) { return tile === 9; }
   function isRiskyTileType(tile) { return isDangerousTileType(tile) || tile === 8; }
 
   function triggerTileMapping() {
@@ -302,7 +353,8 @@
       if (isRiskyTileType(tile)) {
         mappedStatusGrid[row][col] = 2;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning(tile === 8 ? "UNSTABLE CRACKED TILE DETECTED!" : "DANGER DETECTED AHEAD!");
+        triggerWarning(isSpikeTrap(tile) ? "HIDDEN SPIKE TRAP MAPPED - PLAN AROUND IT!" :
+          tile === 8 ? "UNSTABLE CRACKED TILE DETECTED!" : "DANGER DETECTED AHEAD!");
       } else {
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
@@ -390,16 +442,15 @@
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
     const tile = levelsData[currentLevelIndex].map[pRow][pCol];
-    if (isDangerousTileType(tile)) {
+    if (isDangerousTileType(tile) && activatedTrapsGrid[pRow][pCol] === 0) {
       mappedStatusGrid[pRow][pCol] = 2;
       activatedTrapsGrid[pRow][pCol] = 1;
       mappingAnimations[pRow][pCol] = 1.0;
+      trapAnimationGrid[pRow][pCol] = 0.65;
       screenShake = 15;
       playerHealth = Math.max(0, playerHealth - 1);
       playerScore = Math.max(0, playerScore - 150);
-      triggerWarning("TRAP TRIGGERED! HEALTH -1");
-      player.x = SPAWN_X;
-      player.y = SPAWN_Y;
+      triggerWarning(isSpikeTrap(tile) ? "SPIKE TRAP SPRUNG! HEALTH -1" : "TRAP TRIGGERED! HEALTH -1");
     }
   }
 
@@ -462,6 +513,9 @@
         if (mappingAnimations[r][c] > 0) {
           mappingAnimations[r][c] -= 0.03;
           if (mappingAnimations[r][c] < 0) mappingAnimations[r][c] = 0;
+        }
+        if (trapAnimationGrid[r][c] > 0) {
+          trapAnimationGrid[r][c] = Math.max(0, trapAnimationGrid[r][c] - dt);
         }
       }
     }
@@ -675,6 +729,28 @@
           ctx.fillStyle = inVision ? '#395443' : '#26382d'; ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
         }
 
+        if (isSpikeTrap(tile) && (mapStatus === 2 || activatedTrapsGrid[r][c] === 1)) {
+          const animation = trapAnimationGrid[r][c];
+          const rise = animation > 0 ? 1 - animation / 0.65 : 0;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.fillStyle = activatedTrapsGrid[r][c] === 1 && animation === 0 ? '#657064' : '#d95b43';
+          ctx.strokeStyle = '#281b18';
+          ctx.lineWidth = 1;
+          for (let spike = 0; spike < 3; spike++) {
+            const centerX = 9 + spike * 11;
+            const height = 4 + rise * 14;
+            ctx.beginPath();
+            ctx.moveTo(centerX - 4, 29);
+            ctx.lineTo(centerX, 29 - height);
+            ctx.lineTo(centerX + 4, 29);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
         if (mapStatus === 1) {
           ctx.fillStyle = 'rgba(46, 204, 113, 0.25)'; ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           ctx.strokeStyle = '#2ecc71'; ctx.lineWidth = 1.5; ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
@@ -812,6 +888,8 @@
 
   function resetLevel(levelIndex) {
     currentLevelIndex = levelIndex;
+    levelsData[currentLevelIndex].map = createBrokenFloorMap(currentLevelIndex);
+    addRandomSpikeTraps(levelsData[currentLevelIndex].map);
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
