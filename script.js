@@ -89,9 +89,15 @@
     return map;
   }
 
-  function hasMultipleSafeRoutes(map) {
-    const start = { row: 2, col: 2 };
-    const exit = { row: 12, col: 22 };
+  function shuffle(items) {
+    for (let index = items.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [items[index], items[swapIndex]] = [items[swapIndex], items[index]];
+    }
+    return items;
+  }
+
+  function hasMultipleSafeRoutes(map, start = { row: 2, col: 2 }, exit = { row: 12, col: 22 }) {
     const visited = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
     visited[start.row][start.col] = true;
     let routeCount = 0;
@@ -115,6 +121,71 @@
     return routeCount >= 2;
   }
 
+  function createLostMazeMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const mazeRows = 8;
+    const mazeCols = 12;
+    const visited = Array.from({ length: mazeRows }, () => Array(mazeCols).fill(false));
+    const stack = [{ row: 0, col: 0 }];
+    const directions = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const tileForCell = (row, col) => ({ row: 2 + row * 2, col: 2 + col * 2 });
+    const start = { row: 2, col: 2 };
+    const exit = { row: 16, col: 24 };
+    visited[0][0] = true;
+    map[start.row][start.col] = 1;
+
+    while (stack.length > 0) {
+      const current = stack[stack.length - 1];
+      const neighbors = shuffle(directions.slice()).filter(([rowStep, colStep]) => {
+        const row = current.row + rowStep;
+        const col = current.col + colStep;
+        return row >= 0 && row < mazeRows && col >= 0 && col < mazeCols && !visited[row][col];
+      });
+      if (neighbors.length === 0) {
+        stack.pop();
+        continue;
+      }
+
+      const [rowStep, colStep] = neighbors[0];
+      const next = { row: current.row + rowStep, col: current.col + colStep };
+      const currentTile = tileForCell(current.row, current.col);
+      const nextTile = tileForCell(next.row, next.col);
+      map[currentTile.row + rowStep][currentTile.col + colStep] = 1;
+      map[nextTile.row][nextTile.col] = 1;
+      visited[next.row][next.col] = true;
+      stack.push(next);
+    }
+
+    map[start.row][start.col] = 2;
+    map[exit.row][exit.col] = 3;
+    const shortcuts = [];
+    for (let row = 0; row < mazeRows; row++) {
+      for (let col = 0; col < mazeCols; col++) {
+        const tile = tileForCell(row, col);
+        if (col + 1 < mazeCols && map[tile.row][tile.col + 1] === 0) {
+          shortcuts.push({ row: tile.row, col: tile.col + 1 });
+        }
+        if (row + 1 < mazeRows && map[tile.row + 1][tile.col] === 0) {
+          shortcuts.push({ row: tile.row + 1, col: tile.col });
+        }
+      }
+    }
+    shuffle(shortcuts);
+    let shortcutsOpened = 0;
+    for (const { row, col } of shortcuts) {
+      map[row][col] = 10;
+      shortcutsOpened++;
+      if (shortcutsOpened >= 8 && hasMultipleSafeRoutes(map, start, exit)) break;
+    }
+
+    map[start.row][start.col] = 2;
+    map[exit.row][exit.col] = 3;
+    if (!hasMultipleSafeRoutes(map, start, exit)) {
+      throw new Error('Generated Lost Maze has no valid route from its entrance to the exit.');
+    }
+    return map;
+  }
+
   const lastSpikeTrapLayouts = [];
 
   function addRandomSpikeTraps(map, levelIndex) {
@@ -126,10 +197,7 @@
     }
 
     for (let attempt = 0; attempt < 10; attempt++) {
-      for (let index = candidates.length - 1; index > 0; index--) {
-        const swapIndex = Math.floor(Math.random() * (index + 1));
-        [candidates[index], candidates[swapIndex]] = [candidates[swapIndex], candidates[index]];
-      }
+      shuffle(candidates);
 
       const placed = [];
       for (const { row, col } of candidates) {
@@ -167,12 +235,18 @@
       name: "3 - Hidden Traps",
       difficulty: "NORMAL",
       map: createHiddenTrapsMap()
+    },
+    {
+      name: "4 - The Lost Maze",
+      difficulty: "NORMAL",
+      map: createLostMazeMap()
     }
   ];
 
   let currentLevelIndex = 0;
   let level2Unlocked = localStorage.getItem('ruinsMappingLevel2Unlocked') === 'true';
   let level3Unlocked = localStorage.getItem('ruinsMappingLevel3Unlocked') === 'true';
+  let level4Unlocked = localStorage.getItem('ruinsMappingLevel4Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -397,6 +471,12 @@
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const tile = levelsData[currentLevelIndex].map[row][col];
       if (tile === 0 || tile === 4) return;
+      if (tile === 10) {
+        mappedStatusGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("HIDDEN SHORTCUT MAPPED!");
+        return;
+      }
       if (isRiskyTileType(tile)) {
         mappedStatusGrid[row][col] = 2;
         mappingAnimations[row][col] = 1.0;
@@ -511,6 +591,7 @@
     completeCopy.textContent = "Your health is depleted. Replay the level or return to the main menu.";
     continueLevel2Btn.classList.add('hidden');
     continueLevel3Btn.classList.add('hidden');
+    continueLevel4Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -525,6 +606,11 @@
       localStorage.setItem('ruinsMappingLevel3Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 2 && !level4Unlocked) {
+      level4Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel4Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -533,9 +619,12 @@
       ? "Level 2 is unlocked. Continue your expedition in the Sunken Atrium."
       : currentLevelIndex === 1
         ? "Level 3 is unlocked. Enter Hidden Traps and map a safe route to the exit."
-        : "You made it through Hidden Traps. Well done, explorer!";
+        : currentLevelIndex === 2
+          ? "Level 4 is unlocked. Enter the Lost Maze and find the distant exit."
+          : "You escaped the Lost Maze. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
+    continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
     completePanel.classList.remove('hidden');
   }
 
@@ -568,6 +657,9 @@
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
+    if (levelsData[currentLevelIndex].map[pRow][pCol] === 10 && mappedStatusGrid[pRow][pCol] === 0) {
+      inspectAndMapTile(pRow, pCol);
+    }
     if (levelsData[currentLevelIndex].map[pRow][pCol] === 3) {
       completeLevel();
       return;
@@ -645,14 +737,15 @@
   }
 
   function drawBackground() {
+    const lostMaze = currentLevelIndex === 3;
     const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
-    cavern.addColorStop(0, '#40594b');
-    cavern.addColorStop(0.52, '#172b25');
-    cavern.addColorStop(1, '#070d0c');
+    cavern.addColorStop(0, lostMaze ? '#4a3f51' : '#40594b');
+    cavern.addColorStop(0.52, lostMaze ? '#211c2a' : '#172b25');
+    cavern.addColorStop(1, lostMaze ? '#09070d' : '#070d0c');
     ctx.fillStyle = cavern;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    ctx.fillStyle = 'rgba(95, 135, 104, 0.16)';
+    ctx.fillStyle = lostMaze ? 'rgba(151, 119, 164, 0.14)' : 'rgba(95, 135, 104, 0.16)';
     for (let i = 0; i < 10; i++) {
       const x = (i * 127 + 31) % WIDTH;
       const y = (i * 83 + 17) % HEIGHT;
@@ -752,14 +845,45 @@
           continue;
         }
 
-        if (tile === 0) {
-          ctx.fillStyle = inVision ? '#14211c' : '#0c1411';
+        if (tile === 0 || (tile === 10 && mapStatus === 0)) {
+          const lostMaze = currentLevelIndex === 3;
+          ctx.fillStyle = lostMaze
+            ? (inVision ? '#292431' : '#17141d')
+            : (inVision ? '#14211c' : '#0c1411');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = '#1b3027'; ctx.lineWidth = 1; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = lostMaze ? '#484151' : '#1b3027';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+          if (lostMaze) {
+            ctx.strokeStyle = 'rgba(177, 154, 185, 0.22)';
+            ctx.beginPath();
+            ctx.moveTo(x + 3, y + 13);
+            ctx.lineTo(x + TILE_SIZE - 3, y + 13);
+            ctx.moveTo(x + 11, y + 14);
+            ctx.lineTo(x + 11, y + TILE_SIZE - 3);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(207, 183, 145, 0.28)';
+            ctx.fillRect(x + 27, y + 25, 3, 3);
+          }
         } else if (tile === 1 || tile === 2 || isDangerousTileType(tile)) {
-          ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e';
+          ctx.fillStyle = currentLevelIndex === 3
+            ? (inVision ? ((r + c) % 2 === 0 ? '#393541' : '#302d38') : '#211f27')
+            : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = 'rgba(131, 171, 137, 0.16)'; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = currentLevelIndex === 3
+            ? 'rgba(180, 161, 185, 0.17)'
+            : 'rgba(131, 171, 137, 0.16)';
+          ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+        } else if (tile === 10) {
+          ctx.fillStyle = inVision ? '#45404c' : '#302c36';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#a18caa';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+          ctx.fillStyle = 'rgba(193, 169, 208, 0.42)';
+          ctx.beginPath();
+          ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 4 + Math.sin(time * 3) * 1.2, 0, Math.PI * 2);
+          ctx.fill();
         } else if (tile === 8) {
           ctx.fillStyle = inVision ? '#343d32' : '#202a24';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -784,7 +908,8 @@
             ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           }
         } else if (tile === 3) {
-          ctx.fillStyle = '#263a30'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = currentLevelIndex === 3 ? '#393541' : '#263a30';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.fillStyle = 'rgba(229, 195, 126, 0.78)';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
           ctx.strokeStyle = '#ffdf73';
@@ -937,8 +1062,10 @@
   const completeCopy = document.getElementById('complete-copy');
   const continueLevel2Btn = document.getElementById('continue-level2-btn');
   const continueLevel3Btn = document.getElementById('continue-level3-btn');
+  const continueLevel4Btn = document.getElementById('continue-level4-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
+  const level4Btn = document.getElementById('level4-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -954,6 +1081,8 @@
     level2Btn.textContent = level2Unlocked ? "Level 2 · The Sunken Atrium" : "Level 2 · Locked";
     level3Btn.disabled = !level3Unlocked;
     level3Btn.textContent = level3Unlocked ? "Level 3 · Hidden Traps" : "Level 3 · Locked";
+    level4Btn.disabled = !level4Unlocked;
+    level4Btn.textContent = level4Unlocked ? "Level 4 · The Lost Maze" : "Level 4 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -965,8 +1094,10 @@
     currentLevelIndex = levelIndex;
     levelsData[currentLevelIndex].map = currentLevelIndex === 2
       ? createHiddenTrapsMap()
-      : createBrokenFloorMap(currentLevelIndex);
-    addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
+      : currentLevelIndex === 3
+        ? createLostMazeMap()
+        : createBrokenFloorMap(currentLevelIndex);
+    if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
@@ -992,13 +1123,25 @@
     creditsPanel.classList.add('hidden');
     continueLevel2Btn.classList.add('hidden');
     continueLevel3Btn.classList.add('hidden');
+    continueLevel4Btn.classList.add('hidden');
+    document.getElementById('objective-text').textContent = currentLevelIndex === 3
+      ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
+      : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
     const step = tutorialSteps[tutorialIndex];
+    const lostMazeTutorial = [
+      "Explore the Lost Maze, where ancient walls hide dead ends and shortcuts. The exit lies far from your entrance.",
+      "Move with W, A, S, D or the Arrow Keys. Ancient walls block movement.",
+      "Explore the passages to reveal nearby tiles and use the map to keep your bearings.",
+      "Press SPACE or left-click nearby tiles to map them. Mapping reveals hidden shortcuts in the ancient walls.",
+      "Right-click and drag across walkable tiles to mark your route. Explore dead ends carefully; shortcuts connect distant passages.",
+      "Navigate the mapped maze and reach the glowing exit at the far end."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
-    tutorialText.textContent = step.text;
+    tutorialText.textContent = currentLevelIndex === 3 ? lostMazeTutorial[tutorialIndex] : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -1042,8 +1185,12 @@
   level3Btn.addEventListener('click', () => {
     if (level3Unlocked) startGame(true, 2);
   });
+  level4Btn.addEventListener('click', () => {
+    if (level4Unlocked) startGame(true, 3);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
+  continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
