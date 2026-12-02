@@ -149,6 +149,28 @@ h1 {
 .hud-val.secure { color: #2ecc71; }
 .hud-val.danger { color: #e74c3c; }
 
+.hud-storm-warning {
+  flex: 1 0 100%;
+  padding: 6px 10px;
+  border-left: 3px solid #c99459;
+  background: rgba(68, 34, 24, 0.62);
+  color: #f0d7b4;
+  font: 600 10px/1.5 Inter, system-ui, sans-serif;
+  letter-spacing: 0.04em;
+}
+
+.hud-storm-warning.hidden { display: none; }
+.hud-storm-warning.urgent {
+  border-color: #ff5a47;
+  color: #ffd2be;
+  animation: storm-warning-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes storm-warning-pulse {
+  from { background: rgba(68, 34, 24, 0.62); }
+  to { background: rgba(126, 35, 24, 0.86); }
+}
+
 .hud-pause-btn {
   background: linear-gradient(135deg, #b99a64 0%, #8c7144 100%);
   color: #080a09;

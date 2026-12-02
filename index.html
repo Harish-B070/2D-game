@@ -51,6 +51,7 @@
       <div class="hud-group">
         <span class="hud-label">STATUS:</span> <span id="hud-status" class="hud-val secure">SECURE</span>
       </div>
+      <div id="hud-storm-warning" class="hud-storm-warning hidden" aria-live="off"></div>
       <button id="pause-btn" class="hud-pause-btn">PAUSE</button>
     </div>
 
@@ -80,6 +81,7 @@
           <button class="menu-btn" id="level6-btn" disabled>Level 6 · Locked</button>
           <button class="menu-btn" id="level7-btn" disabled>Level 7 · Locked</button>
           <button class="menu-btn" id="level8-btn" disabled>Level 8 · Locked</button>
+          <button class="menu-btn" id="level9-btn" disabled>Level 9 · Locked</button>
           <button class="menu-btn" id="instruction-btn">Instructions</button>
           <button class="menu-btn" id="setting-btn">Settings</button>
           <button class="menu-btn" id="credits-btn">Credits</button>
@@ -97,7 +99,7 @@
       <!-- Instructions Panel -->
       <div id="instruction-panel" class="modal-panel hidden">
         <h2>Instructions</h2>
-        <p>Use <strong>WASD</strong> or <strong>Arrow Keys</strong> to move.<br>Press <strong>[SPACE]</strong> or Left-Click to scan nearby tiles, reveal hidden traps, and map shortcuts. In Dark Ruins, Space maps beyond your light. On Pressure Plates, map the clue, press both plates, then stand by the switch and press <strong>E</strong> to open the door. In Collapse, cracked floors fall after you step on them; watch their countdown and plan an escape route.<br>Right-Click to plan a route.</p>
+        <p>Use <strong>WASD</strong> or <strong>Arrow Keys</strong> to move.<br>Press <strong>[SPACE]</strong> or Left-Click to scan nearby tiles, reveal hidden traps, and map shortcuts. In Dark Ruins, Space maps beyond your light. On Pressure Plates, map the clue, press both plates, then stand by the switch and press <strong>E</strong> to open the door. In Collapse, cracked floors fall after you step on them; watch their countdown. In Hazard Storm, use the warning strip to track patrols, falling floors, mapped traps, and plate progress.<br>Right-Click to plan a route.</p>
         <button class="close-btn" data-target="instruction-panel">Close</button>
       </div>
 
@@ -141,6 +143,7 @@
           <button id="continue-level6-btn" class="menu-btn hidden">Enter Level 6 · Dark Ruins</button>
           <button id="continue-level7-btn" class="menu-btn hidden">Enter Level 7 · Pressure Plates</button>
           <button id="continue-level8-btn" class="menu-btn hidden">Enter Level 8 · Collapse</button>
+          <button id="continue-level9-btn" class="menu-btn hidden">Enter Level 9 · Hazard Storm</button>
           <button id="replay-btn" class="menu-btn">Play Again</button>
           <button id="complete-menu-btn" class="close-btn">Main Menu</button>
         </div>

@@ -35,8 +35,35 @@
   const PRESSURE_SWITCH = { row: 6, col: 10 };
   const PRESSURE_DOOR = { row: 10, col: 15 };
   const COLLAPSE_LEVEL_INDEX = 7;
+  const HAZARD_STORM_LEVEL_INDEX = 8;
   const COLLAPSE_TILE_DELAY_SECONDS = 1.8;
   const DEFAULT_COLLAPSE_TILE_DELAY_SECONDS = 1.25;
+  const HAZARD_STORM_PRESSURE_PLATES = [{ row: 2, col: 8 }, { row: 14, col: 12 }];
+  const HAZARD_STORM_SWITCH = { row: 6, col: 12 };
+  const HAZARD_STORM_DOOR = { row: 10, col: 17 };
+  const HAZARD_STORM_CLUE = { row: 2, col: 4 };
+
+  function isPressurePuzzleLevel() {
+    return currentLevelIndex === 6 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
+  }
+
+  function getActivePressurePlates() {
+    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? HAZARD_STORM_PRESSURE_PLATES
+      : PRESSURE_PLATES;
+  }
+
+  function getActivePressureSwitch() {
+    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? HAZARD_STORM_SWITCH
+      : PRESSURE_SWITCH;
+  }
+
+  function getActivePressureDoor() {
+    return currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? HAZARD_STORM_DOOR
+      : PRESSURE_DOOR;
+  }
 
   function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -323,6 +350,52 @@
     return map;
   }
 
+  function createHazardStormMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 16], [6, 2, 6, 16], [10, 2, 10, 16], [14, 2, 14, 16],
+      [2, 2, 14, 2], [2, 7, 14, 7], [2, 12, 14, 12], [2, 16, 14, 16],
+      [2, 18, 2, 22], [6, 18, 6, 22], [10, 18, 10, 22], [14, 18, 14, 22],
+      [2, 18, 14, 18], [2, 22, 14, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (map[row][col] === 1) map[row][col] = 8;
+      }
+    }
+
+    [[6, 7], [10, 7], [14, 18]].forEach(([row, col]) => { map[row][col] = 1; });
+    createHazardStormPatrols().forEach(patrol => {
+      patrol.route.forEach(({ row, col }) => { map[row][col] = 1; });
+    });
+    [[2, 10], [10, 4], [14, 14], [6, 20]].forEach(([row, col]) => { map[row][col] = 9; });
+    [[2, 3], [6, 9], [10, 13], [14, 9], [6, 19], [10, 21]]
+      .forEach(([row, col]) => { map[row][col] = 8; });
+    HAZARD_STORM_PRESSURE_PLATES.forEach(({ row, col }) => { map[row][col] = 12; });
+    map[HAZARD_STORM_SWITCH.row][HAZARD_STORM_SWITCH.col] = 14;
+    map[HAZARD_STORM_DOOR.row][HAZARD_STORM_DOOR.col] = 13;
+    map[HAZARD_STORM_CLUE.row][HAZARD_STORM_CLUE.col] = 16;
+    map[2][2] = 2;
+    map[14][22] = 3;
+    if (!hasMultipleSafeRoutes(map, { row: 2, col: 2 }, { row: 14, col: 22 })) {
+      throw new Error('Generated Hazard Storm has no multiple safe routes to its exit.');
+    }
+    return map;
+  }
+
   function createLinePath(row1, col1, row2, col2) {
     const path = [];
     const rowStep = Math.sign(row2 - row1);
@@ -354,6 +427,14 @@
       createPatrol(createLinePath(7, 4, 7, 10), 2.2),
       createPatrol(createLinePath(3, 12, 11, 12), 2.75),
       createPatrol(createLinePath(12, 7, 12, 17), 3.3)
+    ];
+  }
+
+  function createHazardStormPatrols() {
+    return [
+      createPatrol(createLinePath(6, 3, 6, 6), 1.6),
+      createPatrol(createLinePath(2, 19, 2, 21), 2.1),
+      createPatrol(createLinePath(6, 22, 10, 22), 2.6)
     ];
   }
 
@@ -431,6 +512,11 @@
       name: "8 - Collapse",
       difficulty: "HARD",
       map: createCollapseMap()
+    },
+    {
+      name: "9 - Hazard Storm",
+      difficulty: "VERY HARD",
+      map: createHazardStormMap()
     }
   ];
 
@@ -442,6 +528,7 @@
   let level6Unlocked = localStorage.getItem('ruinsMappingLevel6Unlocked') === 'true';
   let level7Unlocked = localStorage.getItem('ruinsMappingLevel7Unlocked') === 'true';
   let level8Unlocked = localStorage.getItem('ruinsMappingLevel8Unlocked') === 'true';
+  let level9Unlocked = localStorage.getItem('ruinsMappingLevel9Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -667,11 +754,15 @@
   function triggerTileMapping() {
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
-    const scanRadius = currentLevelIndex === 5 ? DARK_RUINS_SCAN_RADIUS : player.mappingRange;
+    const scanRadius = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? DARK_RUINS_SCAN_RADIUS
+      : player.mappingRange;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= scanRadius) {
-          if (currentLevelIndex === 5) exploredGrid[r][c] = 1;
+          if (currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
+            exploredGrid[r][c] = 1;
+          }
           inspectAndMapTile(r, c);
         }
       }
@@ -682,31 +773,39 @@
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const tile = levelsData[currentLevelIndex].map[row][col];
       if (tile === 0 || tile === 4) return;
-      if (tile === 16 && currentLevelIndex === 6) {
+      if (tile === 16 && isPressurePuzzleLevel()) {
         pressurePuzzleClueMapped = true;
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning("RUNE CLUE: MAP AND PRESS BOTH PLATES, THEN PRESS E AT THE SWITCH");
+        triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+          ? "STORM RUNE MAPPED: MAP AND PRESS BOTH PLATES"
+          : "RUNE CLUE: MAP AND PRESS BOTH PLATES, THEN PRESS E AT THE SWITCH");
         return;
       }
-      if (tile === 12 && currentLevelIndex === 6) {
-        const plateIndex = PRESSURE_PLATES.findIndex(plate => plate.row === row && plate.col === col);
+      if (tile === 12 && isPressurePuzzleLevel()) {
+        const plateIndex = getActivePressurePlates().findIndex(plate => plate.row === row && plate.col === col);
         if (plateIndex !== -1) pressurePlatesMapped[plateIndex] = true;
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning("PRESSURE PLATE MAPPED");
+        triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+          ? "STORM PLATE MAPPED"
+          : "PRESSURE PLATE MAPPED");
         return;
       }
-      if (tile === 13 && currentLevelIndex === 6) {
+      if (tile === 13 && isPressurePuzzleLevel()) {
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning("LOCKED DOOR MAPPED - FIND THE SWITCH");
+        triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+          ? "STORM GATE MAPPED - POWER THE PLATES"
+          : "LOCKED DOOR MAPPED - FIND THE SWITCH");
         return;
       }
-      if (tile === 14 && currentLevelIndex === 6) {
+      if (tile === 14 && isPressurePuzzleLevel()) {
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning("ANCIENT SWITCH MAPPED - PRESS E TO USE");
+        triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+          ? "STORM SWITCH MAPPED - PRESS E TO USE"
+          : "ANCIENT SWITCH MAPPED - PRESS E TO USE");
         return;
       }
       if (tile === 10) {
@@ -777,11 +876,13 @@
     const currentMap = levelsData[currentLevelIndex].map;
     if (currentMap[pRow][pCol] === 8 && collapseStatesGrid[pRow][pCol] === 0) {
       collapseStatesGrid[pRow][pCol] = 1;
-      collapseTimersGrid[pRow][pCol] = currentLevelIndex === COLLAPSE_LEVEL_INDEX
+      collapseTimersGrid[pRow][pCol] = currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
+        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
         ? COLLAPSE_TILE_DELAY_SECONDS
         : DEFAULT_COLLAPSE_TILE_DELAY_SECONDS;
       mappedStatusGrid[pRow][pCol] = 2;
-      triggerWarning(currentLevelIndex === COLLAPSE_LEVEL_INDEX
+      triggerWarning(currentLevelIndex === COLLAPSE_LEVEL_INDEX ||
+        currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
         ? `FLOOR CRACKING! ${COLLAPSE_TILE_DELAY_SECONDS.toFixed(1)}s TO FALL`
         : "CRACKING FLOOR! MOVE NOW!");
     }
@@ -818,7 +919,7 @@
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
     const tile = levelsData[currentLevelIndex].map[row][col];
     return tile === 0 || tile === 4 ||
-      (tile === 13 && currentLevelIndex === 6 && !pressureDoorOpen) ||
+      (tile === 13 && isPressurePuzzleLevel() && !pressureDoorOpen) ||
       (tile === 8 && collapseStatesGrid[row][col] === 2);
   }
 
@@ -849,7 +950,7 @@
   }
 
   function getPressurePlateIndex(row, col) {
-    return PRESSURE_PLATES.findIndex(plate => plate.row === row && plate.col === col);
+    return getActivePressurePlates().findIndex(plate => plate.row === row && plate.col === col);
   }
 
   function isPressureSwitchReady() {
@@ -859,7 +960,7 @@
   }
 
   function updatePressurePuzzleTiles(row, col) {
-    if (currentLevelIndex !== 6) return;
+    if (!isPressurePuzzleLevel()) return;
     const plateIndex = getPressurePlateIndex(row, col);
     if (plateIndex !== -1 && !pressurePlatesActivated[plateIndex]) {
       pressurePlatesActivated[plateIndex] = true;
@@ -880,10 +981,12 @@
   }
 
   function interactWithPressureSwitch() {
-    if (currentLevelIndex !== 6) return;
+    if (!isPressurePuzzleLevel()) return;
     const row = Math.floor(player.y / TILE_SIZE);
     const col = Math.floor(player.x / TILE_SIZE);
-    if (Math.hypot(row - PRESSURE_SWITCH.row, col - PRESSURE_SWITCH.col) > 1.5) return;
+    const pressureSwitch = getActivePressureSwitch();
+    const pressureDoor = getActivePressureDoor();
+    if (Math.hypot(row - pressureSwitch.row, col - pressureSwitch.col) > 1.5) return;
     if (pressureDoorOpen) {
       triggerWarning("THE EAST DOOR IS ALREADY OPEN");
       return;
@@ -904,14 +1007,16 @@
     pressureSwitchActivated = true;
     pressureDoorOpen = true;
     pressureDoorOpening = 0.8;
-    mappingAnimations[PRESSURE_DOOR.row][PRESSURE_DOOR.col] = 1;
-    mappedStatusGrid[PRESSURE_DOOR.row][PRESSURE_DOOR.col] = 1;
+    mappingAnimations[pressureDoor.row][pressureDoor.col] = 1;
+    mappedStatusGrid[pressureDoor.row][pressureDoor.col] = 1;
     screenShake = 5;
-    triggerWarning("SWITCH ACTIVATED - EAST DOOR OPEN");
+    triggerWarning(currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? "STORM SWITCH ONLINE - GATE OPEN"
+      : "SWITCH ACTIVATED - EAST DOOR OPEN");
   }
 
   function updateMovingHazards(dt) {
-    if (currentLevelIndex !== 4) return;
+    if (currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) return;
     movingHazardCooldown = Math.max(0, movingHazardCooldown - dt);
 
     movingHazards.forEach(hazard => {
@@ -932,7 +1037,8 @@
   }
 
   function checkMovingHazardCollision() {
-    if (currentLevelIndex !== 4 || movingHazardCooldown > 0) return;
+    if ((currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) ||
+        movingHazardCooldown > 0) return;
     const row = Math.floor(player.y / TILE_SIZE);
     const col = Math.floor(player.x / TILE_SIZE);
     const collision = movingHazards.some(hazard => {
@@ -962,6 +1068,7 @@
     continueLevel6Btn.classList.add('hidden');
     continueLevel7Btn.classList.add('hidden');
     continueLevel8Btn.classList.add('hidden');
+    continueLevel9Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -1001,6 +1108,11 @@
       localStorage.setItem('ruinsMappingLevel8Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === COLLAPSE_LEVEL_INDEX && !level9Unlocked) {
+      level9Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel9Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -1019,7 +1131,9 @@
                 ? "Level 7 is unlocked. Map the runes, press both plates, and use the switch to open the route."
                 : currentLevelIndex === 6
                   ? "Level 8 is unlocked. Cross the collapsing causeways, watch the countdowns, and reach the exit."
-                  : "You escaped the collapsing ruins. Well done, explorer!";
+                  : currentLevelIndex === COLLAPSE_LEVEL_INDEX
+                    ? "Level 9 is unlocked. Combine your mapping skills to survive the Hazard Storm."
+                    : "You survived the Hazard Storm. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
@@ -1027,6 +1141,7 @@
     continueLevel6Btn.classList.toggle('hidden', currentLevelIndex !== 4);
     continueLevel7Btn.classList.toggle('hidden', currentLevelIndex !== 5);
     continueLevel8Btn.classList.toggle('hidden', currentLevelIndex !== 6);
+    continueLevel9Btn.classList.toggle('hidden', currentLevelIndex !== COLLAPSE_LEVEL_INDEX);
     completePanel.classList.remove('hidden');
   }
 
@@ -1103,6 +1218,7 @@
   function getHUDStats() {
     let totalWalkable = 0, exploredWalkable = 0, dangersDiscovered = 0, totalDangers = 0;
     let totalCollapseTiles = 0, collapsedTiles = 0, activeCollapseSeconds = Infinity;
+    let totalSpikeTraps = 0, mappedSpikeTraps = 0;
     const map = levelsData[currentLevelIndex].map;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -1121,10 +1237,23 @@
             activeCollapseSeconds = Math.min(activeCollapseSeconds, collapseTimersGrid[r][c]);
           }
         }
+        if (isSpikeTrap(map[r][c])) {
+          totalSpikeTraps++;
+          if (mappedStatusGrid[r][c] === 2 || activatedTrapsGrid[r][c] === 1) mappedSpikeTraps++;
+        }
       }
     }
     const percent = totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
-    return { percent, dangersDiscovered, totalDangers, totalCollapseTiles, collapsedTiles, activeCollapseSeconds };
+    return {
+      percent,
+      dangersDiscovered,
+      totalDangers,
+      totalCollapseTiles,
+      collapsedTiles,
+      activeCollapseSeconds,
+      totalSpikeTraps,
+      mappedSpikeTraps
+    };
   }
 
   function updateHUDDOM() {
@@ -1167,6 +1296,9 @@
         ? `FALLING IN ${Math.max(0, stats.activeCollapseSeconds).toFixed(1)}s`
         : `TILES DOWN ${stats.collapsedTiles}/${stats.totalCollapseTiles}`;
       statusEl.className = Number.isFinite(stats.activeCollapseSeconds) ? "hud-val danger" : "hud-val secure";
+    } else if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
+      statusEl.textContent = pressureDoorOpen ? "GATE OPEN" : "STORM ACTIVE";
+      statusEl.className = "hud-val danger";
     } else if (stats.dangersDiscovered > 0) {
       statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
@@ -1174,11 +1306,47 @@
       statusEl.textContent = "SECURE";
       statusEl.className = "hud-val secure";
     }
+
+    if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
+      const nearestPatrol = movingHazards.reduce((nearest, hazard) =>
+        !nearest || hazard.secondsUntilMove < nearest.secondsUntilMove ? hazard : nearest, null);
+      let patrolWarning = "NO PATROL DATA";
+      let patrolUrgent = false;
+      if (nearestPatrol) {
+        const current = nearestPatrol.route[nearestPatrol.routeIndex];
+        const next = nearestPatrol.route[(nearestPatrol.routeIndex + 1) % nearestPatrol.route.length];
+        const direction = next.row < current.row ? "NORTH" :
+          next.row > current.row ? "SOUTH" :
+            next.col < current.col ? "WEST" : "EAST";
+        patrolWarning = `PATROL ${direction} IN ${Math.max(0, nearestPatrol.secondsUntilMove).toFixed(1)}s`;
+        patrolUrgent = nearestPatrol.secondsUntilMove <= MOVING_HAZARD_WARNING_SECONDS;
+      }
+      const floorWarning = Number.isFinite(stats.activeCollapseSeconds)
+        ? `FLOOR FALLING IN ${Math.max(0, stats.activeCollapseSeconds).toFixed(1)}s`
+        : `FLOORS DOWN ${stats.collapsedTiles}/${stats.totalCollapseTiles}`;
+      const plateCount = pressurePlatesActivated.filter(Boolean).length;
+      stormWarningEl.textContent = [
+        patrolWarning,
+        floorWarning,
+        `SPIKES MAPPED ${stats.mappedSpikeTraps}/${stats.totalSpikeTraps}`,
+        `PLATES ${plateCount}/2`,
+        pressureDoorOpen ? "GATE OPEN" : "GATE LOCKED",
+        `HEALTH ${playerHealth}/3`
+      ].join("  |  ");
+      stormWarningEl.classList.remove('hidden');
+      stormWarningEl.classList.toggle(
+        'urgent',
+        patrolUrgent || stats.activeCollapseSeconds <= 0.7 || playerHealth <= 1
+      );
+    } else {
+      stormWarningEl.classList.add('hidden');
+      stormWarningEl.classList.remove('urgent');
+    }
   }
 
   function drawBackground() {
     const lostMaze = currentLevelIndex === 3;
-    const darkRuins = currentLevelIndex === 5;
+    const darkRuins = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
     const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
     const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
     cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : collapseLevel ? '#5b4335' : '#40594b');
@@ -1218,7 +1386,8 @@
   }
 
   function isMovingHazardThreatAt(row, col) {
-    return currentLevelIndex === 4 && movingHazards.some(hazard => {
+    return (currentLevelIndex === 4 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) &&
+      movingHazards.some(hazard => {
       const current = hazard.route[hazard.routeIndex];
       const next = hazard.route[(hazard.routeIndex + 1) % hazard.route.length];
       return (current.row === row && current.col === col) ||
@@ -1260,7 +1429,7 @@
   }
 
   function drawMovingHazards() {
-    if (currentLevelIndex !== 4) return;
+    if (currentLevelIndex !== 4 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) return;
 
     movingHazards.forEach(hazard => {
       const current = hazard.route[hazard.routeIndex];
@@ -1311,7 +1480,7 @@
   }
 
   function drawDarkRuinsLight() {
-    if (currentLevelIndex !== 5) return;
+    if (currentLevelIndex !== 5 && currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX) return;
     const radius = player.visionRadius * TILE_SIZE;
     const flicker = 0.9 + Math.sin(time * 8) * 0.05 + Math.sin(time * 13) * 0.025;
     const light = ctx.createRadialGradient(player.x, player.y, 4, player.x, player.y, radius);
@@ -1332,7 +1501,7 @@
     if (screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
     }
-    const darkRuins = currentLevelIndex === 5;
+    const darkRuins = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
     const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
     ctx.fillStyle = darkRuins ? '#03030a' : collapseLevel ? '#100a08' : '#07100d';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -1574,7 +1743,8 @@
             ctx.lineWidth = 2;
             ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           }
-          if (currentLevelIndex === COLLAPSE_LEVEL_INDEX && collapseState === 1) {
+          if ((currentLevelIndex === COLLAPSE_LEVEL_INDEX || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) &&
+              collapseState === 1) {
             ctx.fillStyle = 'rgba(24, 14, 11, 0.82)';
             ctx.fillRect(x + 4, y + 2, TILE_SIZE - 8, 13);
             ctx.fillStyle = '#ffe0bd';
@@ -1663,7 +1833,7 @@
       ctx.beginPath();
       ctx.ellipse(cx, cy - progress * 12, 9 + progress * 25, 4 + progress * 11, 0, 0, Math.PI * 2);
       ctx.fill();
-      if (currentLevelIndex === COLLAPSE_LEVEL_INDEX) {
+      if (currentLevelIndex === COLLAPSE_LEVEL_INDEX || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
         ctx.fillStyle = '#b99b78';
         for (let shard = 0; shard < 4; shard++) {
           const angle = shard * Math.PI / 2 + Math.PI / 4;
@@ -1765,6 +1935,7 @@
   const continueLevel6Btn = document.getElementById('continue-level6-btn');
   const continueLevel7Btn = document.getElementById('continue-level7-btn');
   const continueLevel8Btn = document.getElementById('continue-level8-btn');
+  const continueLevel9Btn = document.getElementById('continue-level9-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
@@ -1772,6 +1943,8 @@
   const level6Btn = document.getElementById('level6-btn');
   const level7Btn = document.getElementById('level7-btn');
   const level8Btn = document.getElementById('level8-btn');
+  const level9Btn = document.getElementById('level9-btn');
+  const stormWarningEl = document.getElementById('hud-storm-warning');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -1797,6 +1970,8 @@
     level7Btn.textContent = level7Unlocked ? "Level 7 · Pressure Plates" : "Level 7 · Locked";
     level8Btn.disabled = !level8Unlocked;
     level8Btn.textContent = level8Unlocked ? "Level 8 · Collapse" : "Level 8 · Locked";
+    level9Btn.disabled = !level9Unlocked;
+    level9Btn.textContent = level9Unlocked ? "Level 9 · Hazard Storm" : "Level 9 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1818,9 +1993,15 @@
               ? createPressurePlatesMap()
               : currentLevelIndex === COLLAPSE_LEVEL_INDEX
                 ? createCollapseMap()
-              : createBrokenFloorMap(currentLevelIndex);
+              : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+                ? createHazardStormMap()
+                : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
-    movingHazards = currentLevelIndex === 4 ? createMovingHazards() : [];
+    movingHazards = currentLevelIndex === 4
+      ? createMovingHazards()
+      : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+        ? createHazardStormPatrols()
+        : [];
     movingHazardCooldown = 0;
     darkRuinsLanternCollected = false;
     pressurePuzzleClueMapped = false;
@@ -1843,7 +2024,9 @@
     warningTimer = 0;
     player.x = SPAWN_X;
     player.y = SPAWN_Y;
-    player.visionRadius = levelIndex === 5 ? DARK_RUINS_VISION_RADIUS : DEFAULT_VISION_RADIUS;
+    player.visionRadius = levelIndex === 5 || levelIndex === HAZARD_STORM_LEVEL_INDEX
+      ? DARK_RUINS_VISION_RADIUS
+      : DEFAULT_VISION_RADIUS;
     isDrawingRoute = false;
     tutorialIndex = 0;
     clearPressedKeys();
@@ -1862,6 +2045,7 @@
     continueLevel6Btn.classList.add('hidden');
     continueLevel7Btn.classList.add('hidden');
     continueLevel8Btn.classList.add('hidden');
+    continueLevel9Btn.classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
       : currentLevelIndex === 4
@@ -1872,6 +2056,8 @@
             ? "Map the rune clue and both pressure plates, press them, then use E at the switch to open the locked door."
             : currentLevelIndex === COLLAPSE_LEVEL_INDEX
               ? "Cross the collapsing causeways, watch each floor's countdown, and reach the exit before your routes disappear."
+              : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+                ? "Map the maze in the dark, track fixed patrols, avoid hidden spikes, cross collapsing floors, and activate both plates to open the exit gate."
               : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
@@ -1917,6 +2103,14 @@
       "Map the corridors with SPACE, choose a path ahead, and keep moving across the ruins.",
       "If a tile starts cracking beneath you, leave immediately and follow a remaining route to the exit."
     ];
+    const hazardStormTutorial = [
+      "The Hazard Storm combines dark maze corridors, hidden spikes, collapsing floors, patrols, and a sealed exit gate.",
+      "Move with W, A, S, D or the Arrow Keys. Press SPACE to reveal a broad area beyond your limited light.",
+      "Patrols follow fixed loops. Their next tile flashes before they move; the warning strip shows direction and time.",
+      "Map the rune, both pressure plates, and hidden spikes. Step on both plates, then press E by the switch to open the gate.",
+      "Cracked floors collapse 1.8 seconds after you step on them. Safe landings and several routes let you adapt.",
+      "Use the HUD warning strip to track patrols, floor timers, mapped spikes, plates, and health. The hazards are fixed and learnable."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
     tutorialText.textContent = currentLevelIndex === 3
@@ -1929,7 +2123,9 @@
             ? pressurePlatesTutorial[tutorialIndex]
             : currentLevelIndex === COLLAPSE_LEVEL_INDEX
               ? collapseTutorial[tutorialIndex]
-            : step.text;
+              : currentLevelIndex === HAZARD_STORM_LEVEL_INDEX
+                ? hazardStormTutorial[tutorialIndex]
+                : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -1988,6 +2184,9 @@
   level8Btn.addEventListener('click', () => {
     if (level8Unlocked) startGame(true, COLLAPSE_LEVEL_INDEX);
   });
+  level9Btn.addEventListener('click', () => {
+    if (level9Unlocked) startGame(true, HAZARD_STORM_LEVEL_INDEX);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
@@ -1995,6 +2194,7 @@
   continueLevel6Btn.addEventListener('click', () => { startGame(false, 5); });
   continueLevel7Btn.addEventListener('click', () => { startGame(false, 6); });
   continueLevel8Btn.addEventListener('click', () => { startGame(false, COLLAPSE_LEVEL_INDEX); });
+  continueLevel9Btn.addEventListener('click', () => { startGame(false, HAZARD_STORM_LEVEL_INDEX); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
