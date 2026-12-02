@@ -65,6 +65,30 @@
     return map;
   }
 
+  function createHiddenTrapsMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 22], [7, 2, 7, 22], [12, 2, 12, 22],
+      [2, 2, 12, 2], [2, 6, 12, 6], [2, 10, 12, 10],
+      [2, 14, 12, 14], [2, 18, 12, 18], [2, 22, 12, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+    map[2][2] = 2;
+    map[12][22] = 3;
+    return map;
+  }
+
   function hasMultipleSafeRoutes(map) {
     const start = { row: 2, col: 2 };
     const exit = { row: 12, col: 22 };
@@ -138,11 +162,17 @@
       name: "2 - The Sunken Atrium",
       difficulty: "HARD",
       map: createBrokenFloorMap(1)
+    },
+    {
+      name: "3 - Hidden Traps",
+      difficulty: "NORMAL",
+      map: createHiddenTrapsMap()
     }
   ];
 
   let currentLevelIndex = 0;
   let level2Unlocked = localStorage.getItem('ruinsMappingLevel2Unlocked') === 'true';
+  let level3Unlocked = localStorage.getItem('ruinsMappingLevel3Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -222,7 +252,7 @@
   const tutorialSteps = [
     {
       title: "Welcome, Explorer",
-      text: "Explore a sprawling ruin with several routes to the exit. Cracked tiles warn before they collapse, so keep moving and plan a safe path."
+      text: "Explore the ruin, map nearby tiles to reveal hidden spike traps, and choose a safe route to the exit."
     },
     {
       title: "Movement",
@@ -242,7 +272,7 @@
     },
     {
       title: "Reach the Exit",
-      text: "Mark a route that avoids cracks and traps. Cracked tiles flash before collapsing; find the glowing exit to unlock Level 2."
+      text: "Mark a route that avoids traps and unstable floors, then find the glowing exit to complete the level."
     }
   ];
 
@@ -480,6 +510,7 @@
     completeTitle.textContent = "Expedition Over";
     completeCopy.textContent = "Your health is depleted. Replay the level or return to the main menu.";
     continueLevel2Btn.classList.add('hidden');
+    continueLevel3Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -489,14 +520,22 @@
       localStorage.setItem('ruinsMappingLevel2Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 1 && !level3Unlocked) {
+      level3Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel3Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
     completeTitle.textContent = levelsData[currentLevelIndex].name;
     completeCopy.textContent = currentLevelIndex === 0
       ? "Level 2 is unlocked. Continue your expedition in the Sunken Atrium."
-      : "You found your way through the Sunken Atrium. Well done, explorer!";
+      : currentLevelIndex === 1
+        ? "Level 3 is unlocked. Enter Hidden Traps and map a safe route to the exit."
+        : "You made it through Hidden Traps. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
+    continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     completePanel.classList.remove('hidden');
   }
 
@@ -897,7 +936,9 @@
   const completeTitle = document.getElementById('complete-title');
   const completeCopy = document.getElementById('complete-copy');
   const continueLevel2Btn = document.getElementById('continue-level2-btn');
+  const continueLevel3Btn = document.getElementById('continue-level3-btn');
   const level2Btn = document.getElementById('level2-btn');
+  const level3Btn = document.getElementById('level3-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -911,6 +952,8 @@
   function updateLevelUnlockUI() {
     level2Btn.disabled = !level2Unlocked;
     level2Btn.textContent = level2Unlocked ? "Level 2 · The Sunken Atrium" : "Level 2 · Locked";
+    level3Btn.disabled = !level3Unlocked;
+    level3Btn.textContent = level3Unlocked ? "Level 3 · Hidden Traps" : "Level 3 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -920,7 +963,9 @@
 
   function resetLevel(levelIndex) {
     currentLevelIndex = levelIndex;
-    levelsData[currentLevelIndex].map = createBrokenFloorMap(currentLevelIndex);
+    levelsData[currentLevelIndex].map = currentLevelIndex === 2
+      ? createHiddenTrapsMap()
+      : createBrokenFloorMap(currentLevelIndex);
     addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     gameStarted = false;
     isPaused = false;
@@ -946,6 +991,7 @@
     settingPanel.classList.add('hidden');
     creditsPanel.classList.add('hidden');
     continueLevel2Btn.classList.add('hidden');
+    continueLevel3Btn.classList.add('hidden');
   }
 
   function renderTutorialStep() {
@@ -993,7 +1039,11 @@
   level2Btn.addEventListener('click', () => {
     if (level2Unlocked) startGame(true, 1);
   });
+  level3Btn.addEventListener('click', () => {
+    if (level3Unlocked) startGame(true, 2);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
+  continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
