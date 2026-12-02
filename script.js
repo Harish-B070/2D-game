@@ -34,6 +34,9 @@
   const PRESSURE_PLATES = [{ row: 2, col: 7 }, { row: 10, col: 12 }];
   const PRESSURE_SWITCH = { row: 6, col: 10 };
   const PRESSURE_DOOR = { row: 10, col: 15 };
+  const COLLAPSE_LEVEL_INDEX = 7;
+  const COLLAPSE_TILE_DELAY_SECONDS = 1.8;
+  const DEFAULT_COLLAPSE_TILE_DELAY_SECONDS = 1.25;
 
   function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -290,6 +293,36 @@
     return map;
   }
 
+  function createCollapseMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 22], [6, 2, 6, 22], [10, 2, 10, 22], [14, 2, 14, 22],
+      [2, 2, 14, 2], [2, 7, 14, 7], [2, 12, 14, 12],
+      [2, 17, 14, 17], [2, 22, 14, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 8;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    [[2, 12], [6, 7], [6, 17], [10, 7], [10, 17], [14, 12]]
+      .forEach(([row, col]) => { map[row][col] = 1; });
+    map[2][2] = 2;
+    map[14][22] = 3;
+    if (!hasMultipleSafeRoutes(map, { row: 2, col: 2 }, { row: 14, col: 22 })) {
+      throw new Error('Generated Collapse level has no multiple safe routes to its exit.');
+    }
+    return map;
+  }
+
   function createLinePath(row1, col1, row2, col2) {
     const path = [];
     const rowStep = Math.sign(row2 - row1);
@@ -393,6 +426,11 @@
       name: "7 - Pressure Plates",
       difficulty: "HARD",
       map: createPressurePlatesMap()
+    },
+    {
+      name: "8 - Collapse",
+      difficulty: "HARD",
+      map: createCollapseMap()
     }
   ];
 
@@ -403,6 +441,7 @@
   let level5Unlocked = localStorage.getItem('ruinsMappingLevel5Unlocked') === 'true';
   let level6Unlocked = localStorage.getItem('ruinsMappingLevel6Unlocked') === 'true';
   let level7Unlocked = localStorage.getItem('ruinsMappingLevel7Unlocked') === 'true';
+  let level8Unlocked = localStorage.getItem('ruinsMappingLevel8Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -738,9 +777,13 @@
     const currentMap = levelsData[currentLevelIndex].map;
     if (currentMap[pRow][pCol] === 8 && collapseStatesGrid[pRow][pCol] === 0) {
       collapseStatesGrid[pRow][pCol] = 1;
-      collapseTimersGrid[pRow][pCol] = 1.25;
+      collapseTimersGrid[pRow][pCol] = currentLevelIndex === COLLAPSE_LEVEL_INDEX
+        ? COLLAPSE_TILE_DELAY_SECONDS
+        : DEFAULT_COLLAPSE_TILE_DELAY_SECONDS;
       mappedStatusGrid[pRow][pCol] = 2;
-      triggerWarning("CRACKING FLOOR! MOVE NOW!");
+      triggerWarning(currentLevelIndex === COLLAPSE_LEVEL_INDEX
+        ? `FLOOR CRACKING! ${COLLAPSE_TILE_DELAY_SECONDS.toFixed(1)}s TO FALL`
+        : "CRACKING FLOOR! MOVE NOW!");
     }
 
     for (let row = 0; row < ROWS; row++) {
@@ -918,6 +961,7 @@
     continueLevel5Btn.classList.add('hidden');
     continueLevel6Btn.classList.add('hidden');
     continueLevel7Btn.classList.add('hidden');
+    continueLevel8Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -952,6 +996,11 @@
       localStorage.setItem('ruinsMappingLevel7Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 6 && !level8Unlocked) {
+      level8Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel8Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -968,13 +1017,16 @@
               ? "Level 6 is unlocked. Enter Dark Ruins, map beyond your light, and search for the optional lantern."
               : currentLevelIndex === 5
                 ? "Level 7 is unlocked. Map the runes, press both plates, and use the switch to open the route."
-                : "You solved the pressure-plate puzzle and reached the exit. Well done, explorer!";
+                : currentLevelIndex === 6
+                  ? "Level 8 is unlocked. Cross the collapsing causeways, watch the countdowns, and reach the exit."
+                  : "You escaped the collapsing ruins. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
     continueLevel5Btn.classList.toggle('hidden', currentLevelIndex !== 3);
     continueLevel6Btn.classList.toggle('hidden', currentLevelIndex !== 4);
     continueLevel7Btn.classList.toggle('hidden', currentLevelIndex !== 5);
+    continueLevel8Btn.classList.toggle('hidden', currentLevelIndex !== 6);
     completePanel.classList.remove('hidden');
   }
 
@@ -1050,6 +1102,7 @@
 
   function getHUDStats() {
     let totalWalkable = 0, exploredWalkable = 0, dangersDiscovered = 0, totalDangers = 0;
+    let totalCollapseTiles = 0, collapsedTiles = 0, activeCollapseSeconds = Infinity;
     const map = levelsData[currentLevelIndex].map;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
@@ -1061,10 +1114,17 @@
           totalDangers++;
           if (mappedStatusGrid[r][c] === 2) dangersDiscovered++;
         }
+        if (map[r][c] === 8) {
+          totalCollapseTiles++;
+          if (collapseStatesGrid[r][c] === 2) collapsedTiles++;
+          if (collapseStatesGrid[r][c] === 1) {
+            activeCollapseSeconds = Math.min(activeCollapseSeconds, collapseTimersGrid[r][c]);
+          }
+        }
       }
     }
     const percent = totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
-    return { percent, dangersDiscovered, totalDangers };
+    return { percent, dangersDiscovered, totalDangers, totalCollapseTiles, collapsedTiles, activeCollapseSeconds };
   }
 
   function updateHUDDOM() {
@@ -1102,6 +1162,11 @@
       statusEl.textContent = pressureDoorOpen ? "DOOR OPEN" :
         isPressureSwitchReady() ? "SWITCH READY" : `PLATES ${pressedCount}/2`;
       statusEl.className = pressureDoorOpen || isPressureSwitchReady() ? "hud-val secure" : "hud-val danger";
+    } else if (currentLevelIndex === COLLAPSE_LEVEL_INDEX) {
+      statusEl.textContent = Number.isFinite(stats.activeCollapseSeconds)
+        ? `FALLING IN ${Math.max(0, stats.activeCollapseSeconds).toFixed(1)}s`
+        : `TILES DOWN ${stats.collapsedTiles}/${stats.totalCollapseTiles}`;
+      statusEl.className = Number.isFinite(stats.activeCollapseSeconds) ? "hud-val danger" : "hud-val secure";
     } else if (stats.dangersDiscovered > 0) {
       statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
@@ -1114,16 +1179,18 @@
   function drawBackground() {
     const lostMaze = currentLevelIndex === 3;
     const darkRuins = currentLevelIndex === 5;
+    const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
     const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
-    cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : '#40594b');
-    cavern.addColorStop(0.52, darkRuins ? '#11111e' : lostMaze ? '#211c2a' : '#172b25');
-    cavern.addColorStop(1, darkRuins ? '#03030a' : lostMaze ? '#09070d' : '#070d0c');
+    cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : collapseLevel ? '#5b4335' : '#40594b');
+    cavern.addColorStop(0.52, darkRuins ? '#11111e' : lostMaze ? '#211c2a' : collapseLevel ? '#241811' : '#172b25');
+    cavern.addColorStop(1, darkRuins ? '#03030a' : lostMaze ? '#09070d' : collapseLevel ? '#080605' : '#070d0c');
     ctx.fillStyle = cavern;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     ctx.fillStyle = darkRuins
       ? 'rgba(142, 128, 181, 0.1)'
-      : lostMaze ? 'rgba(151, 119, 164, 0.14)' : 'rgba(95, 135, 104, 0.16)';
+      : lostMaze ? 'rgba(151, 119, 164, 0.14)'
+        : collapseLevel ? 'rgba(189, 121, 76, 0.12)' : 'rgba(95, 135, 104, 0.16)';
     for (let i = 0; i < 10; i++) {
       const x = (i * 127 + 31) % WIDTH;
       const y = (i * 83 + 17) % HEIGHT;
@@ -1266,7 +1333,8 @@
       ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
     }
     const darkRuins = currentLevelIndex === 5;
-    ctx.fillStyle = darkRuins ? '#03030a' : '#07100d';
+    const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
+    ctx.fillStyle = darkRuins ? '#03030a' : collapseLevel ? '#100a08' : '#07100d';
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     const map = levelsData[currentLevelIndex].map;
 
@@ -1311,9 +1379,11 @@
             ? (inVision ? '#211f31' : '#0b0b16')
             : lostMaze
               ? (inVision ? '#292431' : '#17141d')
-              : (inVision ? '#14211c' : '#0c1411');
+              : collapseLevel
+                ? (inVision ? '#34251d' : '#1c1410')
+                : (inVision ? '#14211c' : '#0c1411');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = darkRuins ? '#3d3852' : lostMaze ? '#484151' : '#1b3027';
+          ctx.strokeStyle = darkRuins ? '#3d3852' : lostMaze ? '#484151' : collapseLevel ? '#4a3428' : '#1b3027';
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
           if (darkRuins) {
@@ -1344,13 +1414,15 @@
             ? (inVision ? ((r + c) % 2 === 0 ? '#302d42' : '#29263a') : '#100f1b')
             : currentLevelIndex === 3
               ? (inVision ? ((r + c) % 2 === 0 ? '#393541' : '#302d38') : '#211f27')
-              : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
+              : collapseLevel
+                ? (inVision ? ((r + c) % 2 === 0 ? '#45342a' : '#3b2b22') : '#241a15')
+                : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.strokeStyle = darkRuins
             ? 'rgba(174, 160, 205, 0.18)'
             : currentLevelIndex === 3
               ? 'rgba(180, 161, 185, 0.17)'
-              : 'rgba(131, 171, 137, 0.16)';
+              : collapseLevel ? 'rgba(211, 157, 118, 0.2)' : 'rgba(131, 171, 137, 0.16)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
         } else if (tile === 12) {
           const plateIndex = getPressurePlateIndex(r, c);
@@ -1477,10 +1549,13 @@
           ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 4 + Math.sin(time * 3) * 1.2, 0, Math.PI * 2);
           ctx.fill();
         } else if (tile === 8) {
-          ctx.fillStyle = inVision ? '#343d32' : '#202a24';
+          ctx.fillStyle = collapseLevel
+            ? (inVision ? '#4a382c' : '#2c211a')
+            : inVision ? '#343d32' : '#202a24';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = '#6f5845';
-          ctx.lineWidth = 2;
+          const crackPulse = collapseState === 1 ? 2 + Math.sin(time * 16) * 0.6 : 2;
+          ctx.strokeStyle = collapseState === 1 ? '#ffb17a' : '#6f5845';
+          ctx.lineWidth = crackPulse;
           ctx.beginPath();
           ctx.moveTo(x + 7, y + 6);
           ctx.lineTo(x + 18, y + 17);
@@ -1498,6 +1573,15 @@
             ctx.strokeStyle = '#ff714d';
             ctx.lineWidth = 2;
             ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          }
+          if (currentLevelIndex === COLLAPSE_LEVEL_INDEX && collapseState === 1) {
+            ctx.fillStyle = 'rgba(24, 14, 11, 0.82)';
+            ctx.fillRect(x + 4, y + 2, TILE_SIZE - 8, 13);
+            ctx.fillStyle = '#ffe0bd';
+            ctx.font = 'bold 9px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`${Math.max(0, collapseTimersGrid[r][c]).toFixed(1)}s`, x + TILE_SIZE / 2, y + 12);
+            ctx.textAlign = 'start';
           }
         } else if (tile === 3) {
           ctx.fillStyle = darkRuins ? '#302d42' : currentLevelIndex === 3 ? '#393541' : '#263a30';
@@ -1579,15 +1663,29 @@
       ctx.beginPath();
       ctx.ellipse(cx, cy - progress * 12, 9 + progress * 25, 4 + progress * 11, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#d1ae7e';
-      ctx.lineWidth = 2;
-      for (let shard = 0; shard < 4; shard++) {
-        const angle = shard * Math.PI / 2 + Math.PI / 4;
-        const distance = 6 + progress * 18;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(angle) * distance, cy + Math.sin(angle) * distance);
-        ctx.lineTo(cx + Math.cos(angle) * (distance + 5), cy + Math.sin(angle) * (distance + 5) - progress * 8);
-        ctx.stroke();
+      if (currentLevelIndex === COLLAPSE_LEVEL_INDEX) {
+        ctx.fillStyle = '#b99b78';
+        for (let shard = 0; shard < 4; shard++) {
+          const angle = shard * Math.PI / 2 + Math.PI / 4;
+          const distance = 7 + progress * 17;
+          ctx.fillRect(
+            cx + Math.cos(angle) * distance - 3,
+            cy + Math.sin(angle) * distance + progress * 22,
+            6,
+            6
+          );
+        }
+      } else {
+        ctx.strokeStyle = '#d1ae7e';
+        ctx.lineWidth = 2;
+        for (let shard = 0; shard < 4; shard++) {
+          const angle = shard * Math.PI / 2 + Math.PI / 4;
+          const distance = 6 + progress * 18;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(angle) * distance, cy + Math.sin(angle) * distance);
+          ctx.lineTo(cx + Math.cos(angle) * (distance + 5), cy + Math.sin(angle) * (distance + 5) - progress * 8);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     });
@@ -1666,12 +1764,14 @@
   const continueLevel5Btn = document.getElementById('continue-level5-btn');
   const continueLevel6Btn = document.getElementById('continue-level6-btn');
   const continueLevel7Btn = document.getElementById('continue-level7-btn');
+  const continueLevel8Btn = document.getElementById('continue-level8-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
   const level5Btn = document.getElementById('level5-btn');
   const level6Btn = document.getElementById('level6-btn');
   const level7Btn = document.getElementById('level7-btn');
+  const level8Btn = document.getElementById('level8-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -1695,6 +1795,8 @@
     level6Btn.textContent = level6Unlocked ? "Level 6 · Dark Ruins" : "Level 6 · Locked";
     level7Btn.disabled = !level7Unlocked;
     level7Btn.textContent = level7Unlocked ? "Level 7 · Pressure Plates" : "Level 7 · Locked";
+    level8Btn.disabled = !level8Unlocked;
+    level8Btn.textContent = level8Unlocked ? "Level 8 · Collapse" : "Level 8 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1714,6 +1816,8 @@
             ? createDarkRuinsMap()
             : currentLevelIndex === 6
               ? createPressurePlatesMap()
+              : currentLevelIndex === COLLAPSE_LEVEL_INDEX
+                ? createCollapseMap()
               : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     movingHazards = currentLevelIndex === 4 ? createMovingHazards() : [];
@@ -1757,6 +1861,7 @@
     continueLevel5Btn.classList.add('hidden');
     continueLevel6Btn.classList.add('hidden');
     continueLevel7Btn.classList.add('hidden');
+    continueLevel8Btn.classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
       : currentLevelIndex === 4
@@ -1765,7 +1870,9 @@
           ? "Map beyond your light, discover hidden passages, and find the exit. An optional lantern increases your light radius."
           : currentLevelIndex === 6
             ? "Map the rune clue and both pressure plates, press them, then use E at the switch to open the locked door."
-            : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
+            : currentLevelIndex === COLLAPSE_LEVEL_INDEX
+              ? "Cross the collapsing causeways, watch each floor's countdown, and reach the exit before your routes disappear."
+              : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
@@ -1802,6 +1909,14 @@
       "Stand near the ancient switch and press E. When the door opens, cross it to reach the exit.",
       "A mapped bomb trap is marked as dangerous. Avoid it or lose health when it triggers."
     ];
+    const collapseTutorial = [
+      "The old causeways are crumbling. Reach the distant exit before the routes collapse behind you.",
+      "Move with W, A, S, D or the Arrow Keys. Cracked tiles begin falling as soon as you step on them.",
+      "Watch the countdown on each cracking tile and in the HUD. Move off before it reaches zero.",
+      "Fallen tiles become pits and stay gone. Safe stone landings and several loops give you alternate routes.",
+      "Map the corridors with SPACE, choose a path ahead, and keep moving across the ruins.",
+      "If a tile starts cracking beneath you, leave immediately and follow a remaining route to the exit."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
     tutorialText.textContent = currentLevelIndex === 3
@@ -1812,6 +1927,8 @@
           ? darkRuinsTutorial[tutorialIndex]
           : currentLevelIndex === 6
             ? pressurePlatesTutorial[tutorialIndex]
+            : currentLevelIndex === COLLAPSE_LEVEL_INDEX
+              ? collapseTutorial[tutorialIndex]
             : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
@@ -1868,12 +1985,16 @@
   level7Btn.addEventListener('click', () => {
     if (level7Unlocked) startGame(true, 6);
   });
+  level8Btn.addEventListener('click', () => {
+    if (level8Unlocked) startGame(true, COLLAPSE_LEVEL_INDEX);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
   continueLevel5Btn.addEventListener('click', () => { startGame(false, 4); });
   continueLevel6Btn.addEventListener('click', () => { startGame(false, 5); });
   continueLevel7Btn.addEventListener('click', () => { startGame(false, 6); });
+  continueLevel8Btn.addEventListener('click', () => { startGame(false, COLLAPSE_LEVEL_INDEX); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
