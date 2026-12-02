@@ -1,8 +1,8 @@
 (() => {
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
-  const WIDTH = 800;
-  const HEIGHT = 600;
+  const WIDTH = 1000;
+  const HEIGHT = 720;
 
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -14,6 +14,7 @@
   let warningMessage = "";
   let warningTimer = 0;
   let levelComplete = false;
+  let audioContext = null;
 
   let levelTimer = 0;
   let moveCount = 0;
@@ -21,34 +22,71 @@
   let playerHealth = 3;
 
   const TILE_SIZE = 40;
-  const COLS = 20;
-  const ROWS = 15;
+  const COLS = WIDTH / TILE_SIZE;
+  const ROWS = HEIGHT / TILE_SIZE;
 
-  function createAwakeningMap() {
+  function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
-    const safePath = [
-      [5, 5, 2], [5, 6, 1], [5, 7, 1], [5, 8, 1], [5, 9, 1],
-      [6, 9, 1], [7, 9, 1], [7, 10, 1], [7, 11, 1], [7, 12, 1], [7, 13, 3]
+    const corridors = [
+      [2, 2, 2, 9], [2, 9, 7, 9], [7, 5, 7, 15],
+      [4, 5, 7, 5], [4, 3, 4, 5], [2, 3, 4, 3],
+      [4, 9, 4, 15], [4, 15, 12, 15], [7, 12, 7, 15],
+      [7, 12, 12, 12], [12, 12, 12, 22], [9, 15, 9, 19],
+      [9, 19, 12, 19], [10, 17, 10, 19]
     ];
-    safePath.forEach(([row, col, tile]) => { map[row][col] = tile; });
-    map[6][7] = 5;
-    map[6][11] = 6;
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    map[2][2] = 2;
+    map[12][22] = 3;
+    const cracks = levelVariant === 0
+      ? [[2, 6], [4, 4], [7, 10], [9, 17], [12, 17]]
+      : [[2, 7], [4, 12], [7, 6], [9, 18], [12, 20]];
+    cracks.forEach(([row, col]) => { map[row][col] = 8; });
+    if (levelVariant === 0) {
+      map[4][10] = 5;
+      map[7][14] = 6;
+      map[10][18] = 7;
+    } else {
+      map[2][8] = 5;
+      map[7][13] = 6;
+      map[12][14] = 7;
+    }
     return map;
   }
 
   const levelsData = [
     {
-      name: "1 - The Awakening",
-      difficulty: "EASY",
-      map: createAwakeningMap()
+      name: "1 - The Broken Floor",
+      difficulty: "NORMAL",
+      map: createBrokenFloorMap(0)
+    },
+    {
+      name: "2 - The Sunken Atrium",
+      difficulty: "HARD",
+      map: createBrokenFloorMap(1)
     }
   ];
 
   let currentLevelIndex = 0;
+  let level2Unlocked = localStorage.getItem('ruinsMappingLevel2Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
   let activatedTrapsGrid = [];
+  let collapseStatesGrid = [];
+  let collapseTimersGrid = [];
+  let collapseEffects = [];
   let plannedRoute = [];
   let isDrawingRoute = false;
 
@@ -59,26 +97,33 @@
     mappedStatusGrid = [];
     mappingAnimations = [];
     activatedTrapsGrid = [];
+    collapseStatesGrid = [];
+    collapseTimersGrid = [];
+    collapseEffects = [];
     plannedRoute = [];
 
     for (let r = 0; r < ROWS; r++) {
-      let expRow = [], statusRow = [], animRow = [], trigRow = [];
+      let expRow = [], statusRow = [], animRow = [], trigRow = [], collapseRow = [], timerRow = [];
       for (let c = 0; c < COLS; c++) {
         expRow.push(0);
         statusRow.push(0);
         animRow.push(0);
         trigRow.push(0);
+        collapseRow.push(0);
+        timerRow.push(0);
       }
       exploredGrid.push(expRow);
       mappedStatusGrid.push(statusRow);
       mappingAnimations.push(animRow);
       activatedTrapsGrid.push(trigRow);
+      collapseStatesGrid.push(collapseRow);
+      collapseTimersGrid.push(timerRow);
     }
   }
   initGrids();
 
-  const SPAWN_X = 220;
-  const SPAWN_Y = 220;
+  const SPAWN_X = 100;
+  const SPAWN_Y = 100;
 
   const player = {
     x: SPAWN_X,
@@ -110,19 +155,19 @@
   const tutorialSteps = [
     {
       title: "Welcome, Explorer",
-      text: "This is a small beginner ruin. Find the glowing exit and avoid the hidden danger tiles. You can dismiss this guide at any time."
+      text: "Explore a sprawling ruin with several routes to the exit. Cracked tiles warn before they collapse, so keep moving and plan a safe path."
     },
     {
       title: "Movement",
-      text: "Move through the ruins with W, A, S, D or the Arrow Keys. The starting chamber is safe, so take a moment to get comfortable."
+      text: "Move through the moss-covered ruin with W, A, S, D or the Arrow Keys. Several corridors lead toward the exit."
     },
     {
       title: "Explore",
-      text: "Walk into the dim passages to reveal nearby tiles. Unexplored areas stay hidden until you get close."
+      text: "Walk into the dim passages to reveal nearby tiles. Most of the expanded map starts unknown."
     },
     {
       title: "Map and Scan",
-      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Green marks safe ground; red warns you about a detected danger."
+      text: "Press SPACE to scan nearby tiles, or left-click a nearby tile. Scanning reveals safe floors, traps, and unstable cracked tiles."
     },
     {
       title: "Mark a Safe Route",
@@ -130,7 +175,7 @@
     },
     {
       title: "Reach the Exit",
-      text: "Follow the passage east, turn south, then head east to the clearly marked EXIT. Step onto it to complete Level 1."
+      text: "Mark a route that avoids cracks and traps. Cracked tiles flash before collapsing; find the glowing exit to unlock Level 2."
     }
   ];
 
@@ -199,7 +244,7 @@
   function toggleRouteTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
     const map = levelsData[currentLevelIndex].map;
-    if (map[row][col] === 0 || map[row][col] === 4) {
+    if (map[row][col] === 0 || map[row][col] === 4 || collapseStatesGrid[row][col] === 2) {
       triggerWarning("CANNOT ROUTE THROUGH WALLS!");
       return;
     }
@@ -211,7 +256,7 @@
   function addRouteTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
     const map = levelsData[currentLevelIndex].map;
-    if (map[row][col] === 0 || map[row][col] === 4) return;
+    if (map[row][col] === 0 || map[row][col] === 4 || collapseStatesGrid[row][col] === 2) return;
     if (!plannedRoute.some(pt => pt.row === row && pt.col === col)) {
       plannedRoute.push({ row, col });
     }
@@ -227,7 +272,8 @@
     let reachesExit = false, passesKnownDanger = false;
     for (let pt of plannedRoute) {
       if (map[pt.row][pt.col] === 3) reachesExit = true;
-      if (mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1) {
+      if (mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1 ||
+          collapseStatesGrid[pt.row][pt.col] === 2) {
         passesKnownDanger = true;
       }
     }
@@ -235,6 +281,7 @@
   }
 
   function isDangerousTileType(tile) { return tile === 5 || tile === 6 || tile === 7; }
+  function isRiskyTileType(tile) { return isDangerousTileType(tile) || tile === 8; }
 
   function triggerTileMapping() {
     const pCol = Math.floor(player.x / TILE_SIZE);
@@ -252,10 +299,10 @@
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const tile = levelsData[currentLevelIndex].map[row][col];
       if (tile === 0 || tile === 4) return;
-      if (isDangerousTileType(tile)) {
+      if (isRiskyTileType(tile)) {
         mappedStatusGrid[row][col] = 2;
         mappingAnimations[row][col] = 1.0;
-        triggerWarning("DANGER DETECTED AHEAD!");
+        triggerWarning(tile === 8 ? "UNSTABLE CRACKED TILE DETECTED!" : "DANGER DETECTED AHEAD!");
       } else {
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
@@ -268,10 +315,66 @@
     warningTimer = 2.2;
   }
 
+  function playCollapseSound() {
+    if (!audioContext || audioContext.state !== 'running') return;
+
+    const now = audioContext.currentTime;
+    const volume = Number(document.getElementById('vol-slider').value) / 100;
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = 'sawtooth';
+    oscillator.frequency.setValueAtTime(150, now);
+    oscillator.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+    gain.gain.setValueAtTime(Math.max(volume * 0.3, 0.0001), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.35);
+  }
+
+  function updateCollapsingTiles(dt) {
+    const pCol = Math.floor(player.x / TILE_SIZE);
+    const pRow = Math.floor(player.y / TILE_SIZE);
+    const currentMap = levelsData[currentLevelIndex].map;
+    if (currentMap[pRow][pCol] === 8 && collapseStatesGrid[pRow][pCol] === 0) {
+      collapseStatesGrid[pRow][pCol] = 1;
+      collapseTimersGrid[pRow][pCol] = 1.25;
+      mappedStatusGrid[pRow][pCol] = 2;
+      triggerWarning("CRACKING FLOOR! MOVE NOW!");
+    }
+
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (collapseStatesGrid[row][col] !== 1) continue;
+        collapseTimersGrid[row][col] -= dt;
+        if (collapseTimersGrid[row][col] > 0) continue;
+
+        collapseStatesGrid[row][col] = 2;
+        collapseEffects.push({ row, col, timer: 0.8 });
+        screenShake = 12;
+        playCollapseSound();
+        triggerWarning("FLOOR COLLAPSED!");
+        if (pRow === row && pCol === col) {
+          playerHealth = Math.max(0, playerHealth - 1);
+          playerScore = Math.max(0, playerScore - 150);
+          player.x = SPAWN_X;
+          player.y = SPAWN_Y;
+          triggerWarning("FLOOR COLLAPSED! HEALTH -1");
+        }
+      }
+    }
+
+    collapseEffects = collapseEffects.filter(effect => {
+      effect.timer -= dt;
+      return effect.timer > 0;
+    });
+  }
+
   function isSolidTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
     const tile = levelsData[currentLevelIndex].map[row][col];
-    return tile === 0 || tile === 4;
+    return tile === 0 || tile === 4 || (tile === 8 && collapseStatesGrid[row][col] === 2);
   }
 
   function checkPlayerCollision(nx, ny) {
@@ -301,9 +404,19 @@
   }
 
   function completeLevel() {
+    if (currentLevelIndex === 0 && !level2Unlocked) {
+      level2Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel2Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
-    document.getElementById('level-complete-panel').classList.remove('hidden');
+    completeTitle.textContent = levelsData[currentLevelIndex].name;
+    completeCopy.textContent = currentLevelIndex === 0
+      ? "Level 2 is unlocked. Continue your expedition in the Sunken Atrium."
+      : "You found your way through the Sunken Atrium. Well done, explorer!";
+    continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
+    completePanel.classList.remove('hidden');
   }
 
   function updatePlayer(dt) {
@@ -329,6 +442,7 @@
     }
 
     checkTrapActivation();
+    updateCollapsingTiles(dt);
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
@@ -362,7 +476,7 @@
           totalWalkable++;
           if (exploredGrid[r][c] === 1) exploredWalkable++;
         }
-        if (isDangerousTileType(map[r][c])) {
+        if (isRiskyTileType(map[r][c])) {
           totalDangers++;
           if (mappedStatusGrid[r][c] === 2) dangersDiscovered++;
         }
@@ -397,7 +511,7 @@
     
     const statusEl = document.getElementById('hud-status');
     if (stats.dangersDiscovered > 0) {
-      statusEl.textContent = "CAUTION: TRAPS FOUND";
+      statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
     } else {
       statusEl.textContent = "SECURE";
@@ -406,10 +520,21 @@
   }
 
   function drawBackground() {
-    const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-    sky.addColorStop(0, '#1a2018'); sky.addColorStop(.48, '#62654f');
-    sky.addColorStop(.49, '#31372b'); sky.addColorStop(1, '#10130f');
-    ctx.fillStyle = sky; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
+    cavern.addColorStop(0, '#40594b');
+    cavern.addColorStop(0.52, '#172b25');
+    cavern.addColorStop(1, '#070d0c');
+    ctx.fillStyle = cavern;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    ctx.fillStyle = 'rgba(95, 135, 104, 0.16)';
+    for (let i = 0; i < 10; i++) {
+      const x = (i * 127 + 31) % WIDTH;
+      const y = (i * 83 + 17) % HEIGHT;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 42 + (i % 3) * 12, 16 + (i % 4) * 5, i * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawPlayer() {
@@ -435,7 +560,10 @@
     const status = evaluateRouteStatus();
     plannedRoute.forEach((pt) => {
       const x = pt.col * TILE_SIZE, y = pt.row * TILE_SIZE;
-      const isDanger = mappedStatusGrid[pt.row][pt.col] === 2 || activatedTrapsGrid[pt.row][pt.col] === 1;
+      if (collapseStatesGrid[pt.row][pt.col] === 2) return;
+      const isDanger = mappedStatusGrid[pt.row][pt.col] === 2 ||
+        activatedTrapsGrid[pt.row][pt.col] === 1 ||
+        levelsData[currentLevelIndex].map[pt.row][pt.col] === 8;
       ctx.fillStyle = isDanger ? 'rgba(231, 76, 60, 0.4)' : 'rgba(0, 210, 255, 0.25)';
       ctx.fillRect(x + 4, y + 4, TILE_SIZE - 8, TILE_SIZE - 8);
       ctx.strokeStyle = isDanger ? '#ff4d4d' : '#00e5ff';
@@ -462,7 +590,7 @@
     if (screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
     }
-    ctx.fillStyle = '#050705'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.fillStyle = '#07100d'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
     const map = levelsData[currentLevelIndex].map;
 
     for (let r = 0; r < ROWS; r++) {
@@ -472,25 +600,66 @@
         const isExplored = exploredGrid[r][c] === 1;
         const mapStatus = mappedStatusGrid[r][c];
         const animPulse = mappingAnimations[r][c];
+        const collapseState = collapseStatesGrid[r][c];
 
         const distToPlayer = Math.sqrt((c - player.x / TILE_SIZE) ** 2 + (r - player.y / TILE_SIZE) ** 2);
         const inVision = distToPlayer <= player.visionRadius;
 
         if (!isExplored && tile !== 3) {
-          ctx.fillStyle = '#040504'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = '#050b09'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          continue;
+        }
+
+        if (tile === 8 && collapseState === 2) {
+          ctx.fillStyle = '#18251f';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = '#030706';
+          ctx.beginPath();
+          ctx.ellipse(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 15, 13, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#5b4336';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          if (!inVision) {
+            ctx.fillStyle = 'rgba(5, 7, 5, 0.55)';
+            ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          }
           continue;
         }
 
         if (tile === 0) {
-          ctx.fillStyle = inVision ? '#151914' : '#0d100e';
+          ctx.fillStyle = inVision ? '#14211c' : '#0c1411';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = '#1a2218'; ctx.lineWidth = 1; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#1b3027'; ctx.lineWidth = 1; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
         } else if (tile === 1 || tile === 2 || isDangerousTileType(tile)) {
-          ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#1b2018' : '#171c15') : '#111410';
+          ctx.fillStyle = inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = 'rgba(185, 154, 100, 0.06)'; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = 'rgba(131, 171, 137, 0.16)'; ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+        } else if (tile === 8) {
+          ctx.fillStyle = inVision ? '#343d32' : '#202a24';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#6f5845';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x + 7, y + 6);
+          ctx.lineTo(x + 18, y + 17);
+          ctx.lineTo(x + 13, y + 26);
+          ctx.lineTo(x + 24, y + 34);
+          ctx.moveTo(x + 18, y + 17);
+          ctx.lineTo(x + 31, y + 10);
+          ctx.moveTo(x + 13, y + 26);
+          ctx.lineTo(x + 5, y + 34);
+          ctx.stroke();
+          if (collapseState === 1) {
+            const warningPulse = 0.45 + Math.sin(time * 16) * 0.3;
+            ctx.fillStyle = `rgba(255, 104, 61, ${warningPulse})`;
+            ctx.fillRect(x + 1, y + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+            ctx.strokeStyle = '#ff714d';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          }
         } else if (tile === 3) {
-          ctx.fillStyle = '#1b2018'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = '#263a30'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.fillStyle = 'rgba(229, 195, 126, 0.78)';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
           ctx.strokeStyle = '#ffdf73';
@@ -502,8 +671,8 @@
           ctx.fillText('EXIT', x + TILE_SIZE / 2, y + 23);
           ctx.textAlign = 'start';
         } else if (tile === 4) {
-          ctx.fillStyle = inVision ? '#1b2018' : '#121610'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = inVision ? '#2c3528' : '#1a2118'; ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+          ctx.fillStyle = inVision ? '#263a30' : '#18241e'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = inVision ? '#395443' : '#26382d'; ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
         }
 
         if (mapStatus === 1) {
@@ -529,6 +698,29 @@
         }
       }
     }
+
+    collapseEffects.forEach(effect => {
+      const progress = 1 - effect.timer / 0.8;
+      const cx = effect.col * TILE_SIZE + TILE_SIZE / 2;
+      const cy = effect.row * TILE_SIZE + TILE_SIZE / 2;
+      ctx.save();
+      ctx.globalAlpha = effect.timer / 0.8;
+      ctx.fillStyle = '#9b8064';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - progress * 12, 9 + progress * 25, 4 + progress * 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d1ae7e';
+      ctx.lineWidth = 2;
+      for (let shard = 0; shard < 4; shard++) {
+        const angle = shard * Math.PI / 2 + Math.PI / 4;
+        const distance = 6 + progress * 18;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(angle) * distance, cy + Math.sin(angle) * distance);
+        ctx.lineTo(cx + Math.cos(angle) * (distance + 5), cy + Math.sin(angle) * (distance + 5) - progress * 8);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
 
     drawPlannedRoute();
     drawPlayer();
@@ -594,14 +786,32 @@
   const tutorialNextBtn = document.getElementById('tutorial-next-btn');
   const tutorialSkipBtn = document.getElementById('tutorial-skip-btn');
   const completePanel = document.getElementById('level-complete-panel');
+  const completeTitle = document.getElementById('complete-title');
+  const completeCopy = document.getElementById('complete-copy');
+  const continueLevel2Btn = document.getElementById('continue-level2-btn');
+  const level2Btn = document.getElementById('level2-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
+
+  function initializeAudio() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return;
+    if (!audioContext) audioContext = new AudioContextConstructor();
+    if (audioContext.state === 'suspended') audioContext.resume();
+  }
+
+  function updateLevelUnlockUI() {
+    level2Btn.disabled = !level2Unlocked;
+    level2Btn.textContent = level2Unlocked ? "Level 2 · The Sunken Atrium" : "Level 2 · Locked";
+  }
+  updateLevelUnlockUI();
 
   function clearPressedKeys() {
     Object.keys(keys).forEach(key => { keys[key] = false; });
   }
 
-  function resetLevel() {
+  function resetLevel(levelIndex) {
+    currentLevelIndex = levelIndex;
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
@@ -625,6 +835,7 @@
     instructionPanel.classList.add('hidden');
     settingPanel.classList.add('hidden');
     creditsPanel.classList.add('hidden');
+    continueLevel2Btn.classList.add('hidden');
   }
 
   function renderTutorialStep() {
@@ -642,8 +853,9 @@
     clearPressedKeys();
   }
 
-  function startGame(withMenuTransition) {
-    resetLevel();
+  function startGame(withMenuTransition, levelIndex) {
+    resetLevel(levelIndex);
+    initializeAudio();
     startMenu.style.opacity = withMenuTransition ? '0' : '1';
     const showGame = () => {
       startMenu.classList.add('hidden');
@@ -661,12 +873,17 @@
   }
 
   function returnToMenu() {
-    resetLevel();
+    resetLevel(0);
     startMenu.style.opacity = '1';
     startMenu.classList.remove('hidden');
+    updateLevelUnlockUI();
   }
 
-  playBtn.addEventListener('click', () => { startGame(true); });
+  playBtn.addEventListener('click', () => { startGame(true, 0); });
+  level2Btn.addEventListener('click', () => {
+    if (level2Unlocked) startGame(true, 1);
+  });
+  continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
@@ -713,6 +930,7 @@
     });
   });
 
-  document.getElementById('replay-btn').addEventListener('click', () => { startGame(false); });
+  document.getElementById('replay-btn').addEventListener('click', () => { startGame(false, currentLevelIndex); });
   document.getElementById('complete-menu-btn').addEventListener('click', returnToMenu);
+
 })();

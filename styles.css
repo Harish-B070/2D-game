@@ -195,7 +195,7 @@ canvas {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 25 / 18;
 }
 
 /* Start Menu & Modals */
@@ -266,6 +266,20 @@ canvas {
   background: linear-gradient(135deg, #ffdf73 0%, #d4af37 100%);
   box-shadow: 0 0 25px rgba(255, 223, 115, 0.8);
   transform: translateY(-2px);
+}
+
+.menu-btn:disabled {
+  cursor: not-allowed;
+  filter: grayscale(.8);
+  opacity: .48;
+  transform: none;
+  box-shadow: none;
+}
+
+.menu-btn:disabled:hover {
+  background: linear-gradient(135deg, #d4af37 0%, #b99a64 100%);
+  transform: none;
+  box-shadow: none;
 }
 
 .modal-panel {
@@ -364,4 +378,9 @@ canvas {
   .status-block { font-size: 9px; letter-spacing: .1em; }
   .tutorial-panel { padding: 20px 16px; }
   .tutorial-actions { gap: 6px; }
+  .title-container { margin-bottom: 10px; }
+  .game-title { font-size: clamp(20px, 7vw, 28px); }
+  .game-subtitle { margin-top: 5px; font-size: 9px; letter-spacing: .18em; }
+  .menu-screen .button-group { gap: 6px; width: min(240px, 76%); }
+  .menu-screen .menu-btn { padding: 7px 12px; font-size: 10px; }
 }
