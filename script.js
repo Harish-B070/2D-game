@@ -27,6 +27,10 @@
   const MOVING_HAZARD_STEP_SECONDS = 2.4;
   const MOVING_HAZARD_WARNING_SECONDS = 0.9;
   const MOVING_HAZARD_ANIMATION_SECONDS = 0.3;
+  const DEFAULT_VISION_RADIUS = 3.5;
+  const DARK_RUINS_VISION_RADIUS = 2.2;
+  const DARK_RUINS_LANTERN_VISION_RADIUS = 4;
+  const DARK_RUINS_SCAN_RADIUS = 5;
 
   function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -216,6 +220,39 @@
     return map;
   }
 
+  function createDarkRuinsMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 8], [2, 12, 2, 22],
+      [6, 2, 6, 22],
+      [10, 2, 10, 12], [10, 17, 10, 22],
+      [14, 2, 14, 22],
+      [2, 2, 14, 2], [2, 7, 10, 7], [2, 12, 14, 12],
+      [6, 17, 14, 17], [2, 22, 14, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    [[4, 7], [8, 17]].forEach(([row, col]) => { map[row][col] = 10; });
+    map[6][7] = 11;
+    map[2][2] = 2;
+    map[14][22] = 3;
+    if (!hasMultipleSafeRoutes(map, { row: 2, col: 2 }, { row: 14, col: 22 })) {
+      throw new Error('Generated Dark Ruins level has no multiple safe routes.');
+    }
+    return map;
+  }
+
   function createLinePath(row1, col1, row2, col2) {
     const path = [];
     const rowStep = Math.sign(row2 - row1);
@@ -309,6 +346,11 @@
       name: "5 - Moving Danger",
       difficulty: "NORMAL TO HARD",
       map: createMovingDangerMap()
+    },
+    {
+      name: "6 - Dark Ruins",
+      difficulty: "HARD",
+      map: createDarkRuinsMap()
     }
   ];
 
@@ -317,6 +359,7 @@
   let level3Unlocked = localStorage.getItem('ruinsMappingLevel3Unlocked') === 'true';
   let level4Unlocked = localStorage.getItem('ruinsMappingLevel4Unlocked') === 'true';
   let level5Unlocked = localStorage.getItem('ruinsMappingLevel5Unlocked') === 'true';
+  let level6Unlocked = localStorage.getItem('ruinsMappingLevel6Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -324,6 +367,7 @@
   let trapAnimationGrid = [];
   let movingHazards = [];
   let movingHazardCooldown = 0;
+  let darkRuinsLanternCollected = false;
   let collapseStatesGrid = [];
   let collapseTimersGrid = [];
   let collapseEffects = [];
@@ -378,7 +422,7 @@
     facing: 'DOWN',
     isMoving: false,
     animTimer: 0,
-    visionRadius: 3.5,
+    visionRadius: DEFAULT_VISION_RADIUS,
     mappingRange: 2.3
   };
 
@@ -531,9 +575,11 @@
   function triggerTileMapping() {
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
+    const scanRadius = currentLevelIndex === 5 ? DARK_RUINS_SCAN_RADIUS : player.mappingRange;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= player.mappingRange) {
+        if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= scanRadius) {
+          if (currentLevelIndex === 5) exploredGrid[r][c] = 1;
           inspectAndMapTile(r, c);
         }
       }
@@ -705,6 +751,7 @@
     continueLevel3Btn.classList.add('hidden');
     continueLevel4Btn.classList.add('hidden');
     continueLevel5Btn.classList.add('hidden');
+    continueLevel6Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -729,6 +776,11 @@
       localStorage.setItem('ruinsMappingLevel5Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 4 && !level6Unlocked) {
+      level6Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel6Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -741,11 +793,14 @@
           ? "Level 4 is unlocked. Enter the Lost Maze and find the distant exit."
           : currentLevelIndex === 3
             ? "Level 5 is unlocked. Learn the patrol patterns and adapt your route through Moving Danger."
-            : "You made it through Moving Danger. Well done, explorer!";
+            : currentLevelIndex === 4
+              ? "Level 6 is unlocked. Enter Dark Ruins, map beyond your light, and search for the optional lantern."
+              : "You discovered the exit and escaped the Dark Ruins. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
     continueLevel5Btn.classList.toggle('hidden', currentLevelIndex !== 3);
+    continueLevel6Btn.classList.toggle('hidden', currentLevelIndex !== 4);
     completePanel.classList.remove('hidden');
   }
 
@@ -781,6 +836,13 @@
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
+    if (currentLevelIndex === 5 && levelsData[currentLevelIndex].map[pRow][pCol] === 11 &&
+        !darkRuinsLanternCollected) {
+      darkRuinsLanternCollected = true;
+      player.visionRadius = DARK_RUINS_LANTERN_VISION_RADIUS;
+      levelsData[currentLevelIndex].map[pRow][pCol] = 1;
+      triggerWarning("ANCIENT LANTERN FOUND - LIGHT RADIUS INCREASED");
+    }
     if (levelsData[currentLevelIndex].map[pRow][pCol] === 10 && mappedStatusGrid[pRow][pCol] === 0) {
       inspectAndMapTile(pRow, pCol);
     }
@@ -854,6 +916,9 @@
     if (currentLevelIndex === 4) {
       statusEl.textContent = "PATROLS ACTIVE";
       statusEl.className = "hud-val danger";
+    } else if (currentLevelIndex === 5) {
+      statusEl.textContent = darkRuinsLanternCollected ? "LANTERN LIT" : "LIGHT LIMITED";
+      statusEl.className = darkRuinsLanternCollected ? "hud-val secure" : "hud-val danger";
     } else if (stats.dangersDiscovered > 0) {
       statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
@@ -865,14 +930,17 @@
 
   function drawBackground() {
     const lostMaze = currentLevelIndex === 3;
+    const darkRuins = currentLevelIndex === 5;
     const cavern = ctx.createRadialGradient(WIDTH * 0.52, HEIGHT * 0.38, 40, WIDTH * 0.5, HEIGHT * 0.5, HEIGHT);
-    cavern.addColorStop(0, lostMaze ? '#4a3f51' : '#40594b');
-    cavern.addColorStop(0.52, lostMaze ? '#211c2a' : '#172b25');
-    cavern.addColorStop(1, lostMaze ? '#09070d' : '#070d0c');
+    cavern.addColorStop(0, darkRuins ? '#29263d' : lostMaze ? '#4a3f51' : '#40594b');
+    cavern.addColorStop(0.52, darkRuins ? '#11111e' : lostMaze ? '#211c2a' : '#172b25');
+    cavern.addColorStop(1, darkRuins ? '#03030a' : lostMaze ? '#09070d' : '#070d0c');
     ctx.fillStyle = cavern;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    ctx.fillStyle = lostMaze ? 'rgba(151, 119, 164, 0.14)' : 'rgba(95, 135, 104, 0.16)';
+    ctx.fillStyle = darkRuins
+      ? 'rgba(142, 128, 181, 0.1)'
+      : lostMaze ? 'rgba(151, 119, 164, 0.14)' : 'rgba(95, 135, 104, 0.16)';
     for (let i = 0; i < 10; i++) {
       const x = (i * 127 + 31) % WIDTH;
       const y = (i * 83 + 17) % HEIGHT;
@@ -992,12 +1060,31 @@
     });
   }
 
+  function drawDarkRuinsLight() {
+    if (currentLevelIndex !== 5) return;
+    const radius = player.visionRadius * TILE_SIZE;
+    const flicker = 0.9 + Math.sin(time * 8) * 0.05 + Math.sin(time * 13) * 0.025;
+    const light = ctx.createRadialGradient(player.x, player.y, 4, player.x, player.y, radius);
+    light.addColorStop(0, `rgba(255, 190, 126, ${0.22 * flicker})`);
+    light.addColorStop(0.55, `rgba(177, 139, 199, ${0.1 * flicker})`);
+    light.addColorStop(1, 'rgba(75, 58, 112, 0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = light;
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawGameArena() {
     ctx.save();
     if (screenShake > 0) {
       ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
     }
-    ctx.fillStyle = '#07100d'; ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    const darkRuins = currentLevelIndex === 5;
+    ctx.fillStyle = darkRuins ? '#03030a' : '#07100d';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
     const map = levelsData[currentLevelIndex].map;
 
     for (let r = 0; r < ROWS; r++) {
@@ -1012,8 +1099,9 @@
         const distToPlayer = Math.sqrt((c - player.x / TILE_SIZE) ** 2 + (r - player.y / TILE_SIZE) ** 2);
         const inVision = distToPlayer <= player.visionRadius;
 
-        if (!isExplored && tile !== 3) {
-          ctx.fillStyle = '#050b09'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+        if (!isExplored && (tile !== 3 || darkRuins)) {
+          ctx.fillStyle = darkRuins ? '#020208' : '#050b09';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           continue;
         }
 
@@ -1036,14 +1124,28 @@
 
         if (tile === 0 || (tile === 10 && mapStatus === 0)) {
           const lostMaze = currentLevelIndex === 3;
-          ctx.fillStyle = lostMaze
-            ? (inVision ? '#292431' : '#17141d')
-            : (inVision ? '#14211c' : '#0c1411');
+          ctx.fillStyle = darkRuins
+            ? (inVision ? '#211f31' : '#0b0b16')
+            : lostMaze
+              ? (inVision ? '#292431' : '#17141d')
+              : (inVision ? '#14211c' : '#0c1411');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = lostMaze ? '#484151' : '#1b3027';
+          ctx.strokeStyle = darkRuins ? '#3d3852' : lostMaze ? '#484151' : '#1b3027';
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
-          if (lostMaze) {
+          if (darkRuins) {
+            ctx.strokeStyle = 'rgba(165, 151, 196, 0.14)';
+            ctx.beginPath();
+            ctx.moveTo(x + 4, y + 10);
+            ctx.lineTo(x + TILE_SIZE - 4, y + 10);
+            ctx.moveTo(x + 10, y + 11);
+            ctx.lineTo(x + 10, y + TILE_SIZE - 4);
+            ctx.stroke();
+            if ((r + c) % 3 === 0) {
+              ctx.fillStyle = 'rgba(203, 184, 137, 0.2)';
+              ctx.fillRect(x + 27, y + 25, 3, 3);
+            }
+          } else if (lostMaze) {
             ctx.strokeStyle = 'rgba(177, 154, 185, 0.22)';
             ctx.beginPath();
             ctx.moveTo(x + 3, y + 13);
@@ -1055,14 +1157,35 @@
             ctx.fillRect(x + 27, y + 25, 3, 3);
           }
         } else if (tile === 1 || tile === 2 || isDangerousTileType(tile)) {
-          ctx.fillStyle = currentLevelIndex === 3
-            ? (inVision ? ((r + c) % 2 === 0 ? '#393541' : '#302d38') : '#211f27')
-            : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
+          ctx.fillStyle = darkRuins
+            ? (inVision ? ((r + c) % 2 === 0 ? '#302d42' : '#29263a') : '#100f1b')
+            : currentLevelIndex === 3
+              ? (inVision ? ((r + c) % 2 === 0 ? '#393541' : '#302d38') : '#211f27')
+              : (inVision ? ((r + c) % 2 === 0 ? '#263a30' : '#20332a') : '#18241e');
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.strokeStyle = currentLevelIndex === 3
-            ? 'rgba(180, 161, 185, 0.17)'
-            : 'rgba(131, 171, 137, 0.16)';
+          ctx.strokeStyle = darkRuins
+            ? 'rgba(174, 160, 205, 0.18)'
+            : currentLevelIndex === 3
+              ? 'rgba(180, 161, 185, 0.17)'
+              : 'rgba(131, 171, 137, 0.16)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+        } else if (tile === 11) {
+          ctx.fillStyle = inVision ? '#2d293b' : '#151321';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          const flame = 0.75 + Math.sin(time * 9) * 0.18;
+          const centerX = x + TILE_SIZE / 2;
+          const centerY = y + TILE_SIZE / 2;
+          const glow = ctx.createRadialGradient(centerX, centerY, 2, centerX, centerY, 20);
+          glow.addColorStop(0, `rgba(255, 193, 110, ${0.7 * flame})`);
+          glow.addColorStop(1, 'rgba(255, 145, 62, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(x - 5, y - 5, TILE_SIZE + 10, TILE_SIZE + 10);
+          ctx.fillStyle = '#d6a86e';
+          ctx.fillRect(centerX - 6, centerY - 5, 12, 12);
+          ctx.fillStyle = '#ffe4a3';
+          ctx.beginPath();
+          ctx.ellipse(centerX, centerY - 8, 3, 5 + flame, 0, 0, Math.PI * 2);
+          ctx.fill();
         } else if (tile === 10) {
           ctx.fillStyle = inVision ? '#45404c' : '#302c36';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -1097,9 +1220,11 @@
             ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           }
         } else if (tile === 3) {
-          ctx.fillStyle = currentLevelIndex === 3 ? '#393541' : '#263a30';
+          ctx.fillStyle = darkRuins ? '#302d42' : currentLevelIndex === 3 ? '#393541' : '#263a30';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = 'rgba(229, 195, 126, 0.78)';
+          ctx.fillStyle = darkRuins
+            ? `rgba(255, 195, 117, ${0.62 + Math.sin(time * 3) * 0.12})`
+            : 'rgba(229, 195, 126, 0.78)';
           ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
           ctx.strokeStyle = '#ffdf73';
           ctx.lineWidth = 2;
@@ -1154,7 +1279,11 @@
           ctx.strokeRect(x - (1 - animPulse) * 8, y - (1 - animPulse) * 8, TILE_SIZE + (1 - animPulse) * 16, TILE_SIZE + (1 - animPulse) * 16);
         }
 
-        if (!inVision) {
+        if (darkRuins) {
+          const fogAlpha = inVision ? 0.12 : tile === 3 ? 0.42 : 0.88;
+          ctx.fillStyle = `rgba(3, 3, 12, ${fogAlpha})`;
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+        } else if (!inVision) {
           ctx.fillStyle = 'rgba(5, 7, 5, 0.55)'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
         }
       }
@@ -1183,6 +1312,7 @@
       ctx.restore();
     });
 
+    drawDarkRuinsLight();
     drawPlannedRoute();
     drawMovingHazards();
     drawPlayer();
@@ -1254,10 +1384,12 @@
   const continueLevel3Btn = document.getElementById('continue-level3-btn');
   const continueLevel4Btn = document.getElementById('continue-level4-btn');
   const continueLevel5Btn = document.getElementById('continue-level5-btn');
+  const continueLevel6Btn = document.getElementById('continue-level6-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
   const level5Btn = document.getElementById('level5-btn');
+  const level6Btn = document.getElementById('level6-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -1277,6 +1409,8 @@
     level4Btn.textContent = level4Unlocked ? "Level 4 · The Lost Maze" : "Level 4 · Locked";
     level5Btn.disabled = !level5Unlocked;
     level5Btn.textContent = level5Unlocked ? "Level 5 · Moving Danger" : "Level 5 · Locked";
+    level6Btn.disabled = !level6Unlocked;
+    level6Btn.textContent = level6Unlocked ? "Level 6 · Dark Ruins" : "Level 6 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1292,10 +1426,13 @@
         ? createLostMazeMap()
         : currentLevelIndex === 4
           ? createMovingDangerMap()
-          : createBrokenFloorMap(currentLevelIndex);
+          : currentLevelIndex === 5
+            ? createDarkRuinsMap()
+            : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     movingHazards = currentLevelIndex === 4 ? createMovingHazards() : [];
     movingHazardCooldown = 0;
+    darkRuinsLanternCollected = false;
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
@@ -1308,6 +1445,7 @@
     warningTimer = 0;
     player.x = SPAWN_X;
     player.y = SPAWN_Y;
+    player.visionRadius = levelIndex === 5 ? DARK_RUINS_VISION_RADIUS : DEFAULT_VISION_RADIUS;
     isDrawingRoute = false;
     tutorialIndex = 0;
     clearPressedKeys();
@@ -1323,11 +1461,14 @@
     continueLevel3Btn.classList.add('hidden');
     continueLevel4Btn.classList.add('hidden');
     continueLevel5Btn.classList.add('hidden');
+    continueLevel6Btn.classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
       : currentLevelIndex === 4
         ? "Watch the patrols, follow their warnings, and time your route to the exit."
-        : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
+        : currentLevelIndex === 5
+          ? "Map beyond your light, discover hidden passages, and find the exit. An optional lantern increases your light radius."
+          : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
@@ -1348,13 +1489,23 @@
       "Each patrol flashes before moving. Wait for a safe opening or use another corridor.",
       "Remember the patrol cycles and adapt your route to reach the exit."
     ];
+    const darkRuinsTutorial = [
+      "The Dark Ruins are nearly lightless. Your lantern reveals only a small area around you.",
+      "Move with W, A, S, D or the Arrow Keys. As you travel, the light reveals nearby corridors.",
+      "Press SPACE to map a broad area beyond your light. Mapped areas remain on your map but stay dim outside your light radius.",
+      "Mapping can reveal hidden passages. Explore carefully; several routes lead through the ruins.",
+      "Find the ancient lantern on the floor to increase your light radius. It is optional; the exit is reachable without it.",
+      "Use your light and map to navigate the unknown corridors and discover the exit."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
     tutorialText.textContent = currentLevelIndex === 3
       ? lostMazeTutorial[tutorialIndex]
       : currentLevelIndex === 4
         ? movingDangerTutorial[tutorialIndex]
-        : step.text;
+        : currentLevelIndex === 5
+          ? darkRuinsTutorial[tutorialIndex]
+          : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -1404,10 +1555,14 @@
   level5Btn.addEventListener('click', () => {
     if (level5Unlocked) startGame(true, 4);
   });
+  level6Btn.addEventListener('click', () => {
+    if (level6Unlocked) startGame(true, 5);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
   continueLevel5Btn.addEventListener('click', () => { startGame(false, 4); });
+  continueLevel6Btn.addEventListener('click', () => { startGame(false, 5); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
