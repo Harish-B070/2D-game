@@ -31,6 +31,9 @@
   const DARK_RUINS_VISION_RADIUS = 2.2;
   const DARK_RUINS_LANTERN_VISION_RADIUS = 4;
   const DARK_RUINS_SCAN_RADIUS = 5;
+  const PRESSURE_PLATES = [{ row: 2, col: 7 }, { row: 10, col: 12 }];
+  const PRESSURE_SWITCH = { row: 6, col: 10 };
+  const PRESSURE_DOOR = { row: 10, col: 15 };
 
   function createBrokenFloorMap(levelVariant) {
     const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
@@ -253,6 +256,40 @@
     return map;
   }
 
+  function createPressurePlatesMap() {
+    const map = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+    const corridors = [
+      [2, 2, 2, 12], [6, 2, 6, 12], [10, 2, 10, 14],
+      [10, 16, 10, 22], [14, 16, 14, 22],
+      [2, 2, 10, 2], [2, 7, 10, 7], [2, 12, 10, 12],
+      [6, 10, 10, 10], [10, 22, 14, 22]
+    ];
+    corridors.forEach(([r1, c1, r2, c2]) => {
+      const rowStep = Math.sign(r2 - r1);
+      const colStep = Math.sign(c2 - c1);
+      let row = r1;
+      let col = c1;
+      while (true) {
+        map[row][col] = 1;
+        if (row === r2 && col === c2) break;
+        row += rowStep;
+        col += colStep;
+      }
+    });
+
+    map[2][4] = 16;
+    PRESSURE_PLATES.forEach(({ row, col }) => { map[row][col] = 12; });
+    map[PRESSURE_SWITCH.row][PRESSURE_SWITCH.col] = 14;
+    map[PRESSURE_DOOR.row][PRESSURE_DOOR.col] = 13;
+    map[6][4] = 15;
+    map[2][2] = 2;
+    map[14][22] = 3;
+    if (!hasMultipleSafeRoutes(map, { row: 2, col: 2 }, { row: 14, col: 22 })) {
+      throw new Error('Generated Pressure Plates level has no valid route to its exit.');
+    }
+    return map;
+  }
+
   function createLinePath(row1, col1, row2, col2) {
     const path = [];
     const rowStep = Math.sign(row2 - row1);
@@ -351,6 +388,11 @@
       name: "6 - Dark Ruins",
       difficulty: "HARD",
       map: createDarkRuinsMap()
+    },
+    {
+      name: "7 - Pressure Plates",
+      difficulty: "HARD",
+      map: createPressurePlatesMap()
     }
   ];
 
@@ -360,6 +402,7 @@
   let level4Unlocked = localStorage.getItem('ruinsMappingLevel4Unlocked') === 'true';
   let level5Unlocked = localStorage.getItem('ruinsMappingLevel5Unlocked') === 'true';
   let level6Unlocked = localStorage.getItem('ruinsMappingLevel6Unlocked') === 'true';
+  let level7Unlocked = localStorage.getItem('ruinsMappingLevel7Unlocked') === 'true';
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -368,6 +411,14 @@
   let movingHazards = [];
   let movingHazardCooldown = 0;
   let darkRuinsLanternCollected = false;
+  let pressurePuzzleClueMapped = false;
+  let pressurePlatesMapped = [false, false];
+  let pressurePlatesActivated = [false, false];
+  let pressureSwitchActivated = false;
+  let pressureDoorOpen = false;
+  let pressureDoorOpening = 0;
+  let pressureHazardTriggered = false;
+  let pressureHazardAnimation = 0;
   let collapseStatesGrid = [];
   let collapseTimersGrid = [];
   let collapseEffects = [];
@@ -473,6 +524,10 @@
       triggerTileMapping();
       e.preventDefault();
     }
+    if (e.key.toLowerCase() === 'e' && gameStarted && !isPaused && !e.repeat) {
+      interactWithPressureSwitch();
+      e.preventDefault();
+    }
     if (e.key.toLowerCase() === 'c' && gameStarted && !isPaused) {
       clearPlannedRoute();
     }
@@ -530,8 +585,7 @@
 
   function toggleRouteTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
-    const map = levelsData[currentLevelIndex].map;
-    if (map[row][col] === 0 || map[row][col] === 4 || collapseStatesGrid[row][col] === 2) {
+    if (isSolidTile(row, col)) {
       triggerWarning("CANNOT ROUTE THROUGH WALLS!");
       return;
     }
@@ -542,8 +596,7 @@
 
   function addRouteTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
-    const map = levelsData[currentLevelIndex].map;
-    if (map[row][col] === 0 || map[row][col] === 4 || collapseStatesGrid[row][col] === 2) return;
+    if (isSolidTile(row, col)) return;
     if (!plannedRoute.some(pt => pt.row === row && pt.col === col)) {
       plannedRoute.push({ row, col });
     }
@@ -570,7 +623,7 @@
 
   function isDangerousTileType(tile) { return tile === 5 || tile === 6 || tile === 7 || tile === 9; }
   function isSpikeTrap(tile) { return tile === 9; }
-  function isRiskyTileType(tile) { return isDangerousTileType(tile) || tile === 8; }
+  function isRiskyTileType(tile) { return isDangerousTileType(tile) || tile === 8 || tile === 15; }
 
   function triggerTileMapping() {
     const pCol = Math.floor(player.x / TILE_SIZE);
@@ -590,6 +643,33 @@
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const tile = levelsData[currentLevelIndex].map[row][col];
       if (tile === 0 || tile === 4) return;
+      if (tile === 16 && currentLevelIndex === 6) {
+        pressurePuzzleClueMapped = true;
+        mappedStatusGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("RUNE CLUE: MAP AND PRESS BOTH PLATES, THEN PRESS E AT THE SWITCH");
+        return;
+      }
+      if (tile === 12 && currentLevelIndex === 6) {
+        const plateIndex = PRESSURE_PLATES.findIndex(plate => plate.row === row && plate.col === col);
+        if (plateIndex !== -1) pressurePlatesMapped[plateIndex] = true;
+        mappedStatusGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("PRESSURE PLATE MAPPED");
+        return;
+      }
+      if (tile === 13 && currentLevelIndex === 6) {
+        mappedStatusGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("LOCKED DOOR MAPPED - FIND THE SWITCH");
+        return;
+      }
+      if (tile === 14 && currentLevelIndex === 6) {
+        mappedStatusGrid[row][col] = 1;
+        mappingAnimations[row][col] = 1.0;
+        triggerWarning("ANCIENT SWITCH MAPPED - PRESS E TO USE");
+        return;
+      }
       if (tile === 10) {
         mappedStatusGrid[row][col] = 1;
         mappingAnimations[row][col] = 1.0;
@@ -613,22 +693,43 @@
     warningTimer = 2.2;
   }
 
-  function playCollapseSound() {
+  function playBombSound() {
     if (!audioContext || audioContext.state !== 'running') return;
 
     const now = audioContext.currentTime;
     const volume = Number(document.getElementById('vol-slider').value) / 100;
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-    oscillator.type = 'sawtooth';
-    oscillator.frequency.setValueAtTime(150, now);
-    oscillator.frequency.exponentialRampToValueAtTime(42, now + 0.32);
-    gain.gain.setValueAtTime(Math.max(volume * 0.3, 0.0001), now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
-    oscillator.connect(gain);
-    gain.connect(audioContext.destination);
-    oscillator.start(now);
-    oscillator.stop(now + 0.35);
+    const thump = audioContext.createOscillator();
+    const thumpGain = audioContext.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(105, now);
+    thump.frequency.exponentialRampToValueAtTime(28, now + 0.38);
+    thumpGain.gain.setValueAtTime(Math.max(volume * 0.45, 0.0001), now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    thump.connect(thumpGain);
+    thumpGain.connect(audioContext.destination);
+    thump.start(now);
+    thump.stop(now + 0.52);
+
+    const noiseLength = Math.floor(audioContext.sampleRate * 0.2);
+    const noiseBuffer = audioContext.createBuffer(1, noiseLength, audioContext.sampleRate);
+    const noiseData = noiseBuffer.getChannelData(0);
+    for (let index = 0; index < noiseLength; index++) {
+      noiseData[index] = (Math.random() * 2 - 1) * (1 - index / noiseLength);
+    }
+    const noise = audioContext.createBufferSource();
+    const filter = audioContext.createBiquadFilter();
+    const noiseGain = audioContext.createGain();
+    noise.buffer = noiseBuffer;
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1100, now);
+    filter.frequency.exponentialRampToValueAtTime(140, now + 0.18);
+    noiseGain.gain.setValueAtTime(Math.max(volume * 0.3, 0.0001), now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(audioContext.destination);
+    noise.start(now);
+    noise.stop(now + 0.21);
   }
 
   function updateCollapsingTiles(dt) {
@@ -651,7 +752,7 @@
         collapseStatesGrid[row][col] = 2;
         collapseEffects.push({ row, col, timer: 0.8 });
         screenShake = 12;
-        playCollapseSound();
+        playBombSound();
         triggerWarning("FLOOR COLLAPSED!");
         if (pRow === row && pCol === col) {
           playerHealth = Math.max(0, playerHealth - 1);
@@ -673,7 +774,9 @@
   function isSolidTile(row, col) {
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
     const tile = levelsData[currentLevelIndex].map[row][col];
-    return tile === 0 || tile === 4 || (tile === 8 && collapseStatesGrid[row][col] === 2);
+    return tile === 0 || tile === 4 ||
+      (tile === 13 && currentLevelIndex === 6 && !pressureDoorOpen) ||
+      (tile === 8 && collapseStatesGrid[row][col] === 2);
   }
 
   function checkPlayerCollision(nx, ny) {
@@ -700,6 +803,68 @@
       triggerWarning(isSpikeTrap(tile) ? "SPIKE TRAP SPRUNG! HEALTH -1" : "TRAP TRIGGERED! HEALTH -1");
       if (playerHealth === 0) showGameOver();
     }
+  }
+
+  function getPressurePlateIndex(row, col) {
+    return PRESSURE_PLATES.findIndex(plate => plate.row === row && plate.col === col);
+  }
+
+  function isPressureSwitchReady() {
+    return pressurePuzzleClueMapped &&
+      pressurePlatesMapped.every(Boolean) &&
+      pressurePlatesActivated.every(Boolean);
+  }
+
+  function updatePressurePuzzleTiles(row, col) {
+    if (currentLevelIndex !== 6) return;
+    const plateIndex = getPressurePlateIndex(row, col);
+    if (plateIndex !== -1 && !pressurePlatesActivated[plateIndex]) {
+      pressurePlatesActivated[plateIndex] = true;
+      const pressedCount = pressurePlatesActivated.filter(Boolean).length;
+      triggerWarning(`PRESSURE PLATE ${plateIndex + 1} PRESSED (${pressedCount}/2)`);
+    }
+
+    if (levelsData[currentLevelIndex].map[row][col] !== 15 || pressureHazardTriggered) return;
+    pressureHazardTriggered = true;
+    pressureHazardAnimation = 0.8;
+    activatedTrapsGrid[row][col] = 1;
+    screenShake = 12;
+    playerHealth = Math.max(0, playerHealth - 1);
+    playerScore = Math.max(0, playerScore - 180);
+    playBombSound();
+    triggerWarning("BOMB TRAP TRIGGERED! HEALTH -1");
+    if (playerHealth === 0) showGameOver();
+  }
+
+  function interactWithPressureSwitch() {
+    if (currentLevelIndex !== 6) return;
+    const row = Math.floor(player.y / TILE_SIZE);
+    const col = Math.floor(player.x / TILE_SIZE);
+    if (Math.hypot(row - PRESSURE_SWITCH.row, col - PRESSURE_SWITCH.col) > 1.5) return;
+    if (pressureDoorOpen) {
+      triggerWarning("THE EAST DOOR IS ALREADY OPEN");
+      return;
+    }
+    if (!pressurePuzzleClueMapped) {
+      triggerWarning("MAP THE RUNE CLUE BEFORE USING THE SWITCH");
+      return;
+    }
+    if (!pressurePlatesMapped.every(Boolean)) {
+      triggerWarning("MAP BOTH PRESSURE PLATES FIRST");
+      return;
+    }
+    if (!pressurePlatesActivated.every(Boolean)) {
+      triggerWarning("SWITCH UNPOWERED - PRESS BOTH PLATES");
+      return;
+    }
+
+    pressureSwitchActivated = true;
+    pressureDoorOpen = true;
+    pressureDoorOpening = 0.8;
+    mappingAnimations[PRESSURE_DOOR.row][PRESSURE_DOOR.col] = 1;
+    mappedStatusGrid[PRESSURE_DOOR.row][PRESSURE_DOOR.col] = 1;
+    screenShake = 5;
+    triggerWarning("SWITCH ACTIVATED - EAST DOOR OPEN");
   }
 
   function updateMovingHazards(dt) {
@@ -752,6 +917,7 @@
     continueLevel4Btn.classList.add('hidden');
     continueLevel5Btn.classList.add('hidden');
     continueLevel6Btn.classList.add('hidden');
+    continueLevel7Btn.classList.add('hidden');
     completePanel.classList.remove('hidden');
   }
 
@@ -781,6 +947,11 @@
       localStorage.setItem('ruinsMappingLevel6Unlocked', 'true');
       updateLevelUnlockUI();
     }
+    if (currentLevelIndex === 5 && !level7Unlocked) {
+      level7Unlocked = true;
+      localStorage.setItem('ruinsMappingLevel7Unlocked', 'true');
+      updateLevelUnlockUI();
+    }
     levelComplete = true;
     isPaused = true;
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
@@ -795,12 +966,15 @@
             ? "Level 5 is unlocked. Learn the patrol patterns and adapt your route through Moving Danger."
             : currentLevelIndex === 4
               ? "Level 6 is unlocked. Enter Dark Ruins, map beyond your light, and search for the optional lantern."
-              : "You discovered the exit and escaped the Dark Ruins. Well done, explorer!";
+              : currentLevelIndex === 5
+                ? "Level 7 is unlocked. Map the runes, press both plates, and use the switch to open the route."
+                : "You solved the pressure-plate puzzle and reached the exit. Well done, explorer!";
     continueLevel2Btn.classList.toggle('hidden', currentLevelIndex !== 0);
     continueLevel3Btn.classList.toggle('hidden', currentLevelIndex !== 1);
     continueLevel4Btn.classList.toggle('hidden', currentLevelIndex !== 2);
     continueLevel5Btn.classList.toggle('hidden', currentLevelIndex !== 3);
     continueLevel6Btn.classList.toggle('hidden', currentLevelIndex !== 4);
+    continueLevel7Btn.classList.toggle('hidden', currentLevelIndex !== 5);
     completePanel.classList.remove('hidden');
   }
 
@@ -808,6 +982,8 @@
     if (!gameStarted || isPaused || levelComplete) return;
     if (screenShake > 0) screenShake -= 1;
     if (warningTimer > 0) warningTimer -= dt;
+    pressureDoorOpening = Math.max(0, pressureDoorOpening - dt);
+    pressureHazardAnimation = Math.max(0, pressureHazardAnimation - dt);
     levelTimer += dt;
 
     player.dx = 0; player.dy = 0; player.isMoving = false;
@@ -836,6 +1012,8 @@
 
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
+    updatePressurePuzzleTiles(pRow, pCol);
+    if (levelComplete) return;
     if (currentLevelIndex === 5 && levelsData[currentLevelIndex].map[pRow][pCol] === 11 &&
         !darkRuinsLanternCollected) {
       darkRuinsLanternCollected = true;
@@ -919,6 +1097,11 @@
     } else if (currentLevelIndex === 5) {
       statusEl.textContent = darkRuinsLanternCollected ? "LANTERN LIT" : "LIGHT LIMITED";
       statusEl.className = darkRuinsLanternCollected ? "hud-val secure" : "hud-val danger";
+    } else if (currentLevelIndex === 6) {
+      const pressedCount = pressurePlatesActivated.filter(Boolean).length;
+      statusEl.textContent = pressureDoorOpen ? "DOOR OPEN" :
+        isPressureSwitchReady() ? "SWITCH READY" : `PLATES ${pressedCount}/2`;
+      statusEl.className = pressureDoorOpen || isPressureSwitchReady() ? "hud-val secure" : "hud-val danger";
     } else if (stats.dangersDiscovered > 0) {
       statusEl.textContent = "CAUTION: FLOOR RISKS";
       statusEl.className = "hud-val danger";
@@ -1169,6 +1352,103 @@
               ? 'rgba(180, 161, 185, 0.17)'
               : 'rgba(131, 171, 137, 0.16)';
           ctx.strokeRect(x, y, TILE_SIZE, TILE_SIZE);
+        } else if (tile === 12) {
+          const plateIndex = getPressurePlateIndex(r, c);
+          const pressed = plateIndex !== -1 && pressurePlatesActivated[plateIndex];
+          ctx.fillStyle = pressed ? '#343b32' : '#2c2b33';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = pressed ? 'rgba(116, 211, 144, 0.22)' : 'rgba(225, 175, 94, 0.16)';
+          ctx.fillRect(x + 5, y + 5, TILE_SIZE - 10, TILE_SIZE - 10);
+          ctx.strokeStyle = pressed ? '#8be0a4' : '#b99a64';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 6, y + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+          ctx.fillStyle = pressed ? '#b5f0c3' : '#e1c28a';
+          ctx.font = 'bold 13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(pressed ? 'PRESSED' : 'P', x + TILE_SIZE / 2, y + 24);
+          ctx.textAlign = 'start';
+        } else if (tile === 13) {
+          ctx.fillStyle = pressureDoorOpen ? '#252434' : '#29232f';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = pressureDoorOpen ? '#8be0a4' : '#d27a67';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 4, y + 3, TILE_SIZE - 8, TILE_SIZE - 6);
+          if (pressureDoorOpen) {
+            const opening = Math.min(10, (1 - pressureDoorOpening / 0.8) * 10);
+            ctx.fillStyle = '#655344';
+            ctx.fillRect(x + 7 - opening, y + 5, 7, TILE_SIZE - 10);
+            ctx.fillRect(x + TILE_SIZE - 14 + opening, y + 5, 7, TILE_SIZE - 10);
+          } else {
+            ctx.fillStyle = '#594857';
+            ctx.fillRect(x + 9, y + 5, TILE_SIZE - 18, TILE_SIZE - 10);
+            ctx.strokeStyle = '#e0b37b';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 13, y + 7);
+            ctx.lineTo(x + 13, y + TILE_SIZE - 7);
+            ctx.moveTo(x + 20, y + 7);
+            ctx.lineTo(x + 20, y + TILE_SIZE - 7);
+            ctx.moveTo(x + 27, y + 7);
+            ctx.lineTo(x + 27, y + TILE_SIZE - 7);
+            ctx.stroke();
+            ctx.fillStyle = '#f2c578';
+            ctx.beginPath();
+            ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (tile === 14) {
+          const switchReady = isPressureSwitchReady();
+          ctx.fillStyle = switchReady ? '#343b32' : '#292632';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.fillStyle = switchReady ? '#8be0a4' : '#d8ad71';
+          ctx.beginPath();
+          ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2 + 5, 9, Math.PI, 0);
+          ctx.fill();
+          ctx.strokeStyle = '#dfc28b';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(x + TILE_SIZE / 2, y + TILE_SIZE / 2 + 3);
+          ctx.lineTo(x + TILE_SIZE / 2 + (pressureSwitchActivated ? 7 : -4), y + TILE_SIZE / 2 - 9);
+          ctx.stroke();
+        } else if (tile === 15) {
+          ctx.fillStyle = inVision ? '#343039' : '#18141d';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          if (mapStatus === 2 || activatedTrapsGrid[r][c] === 1) {
+            const pulse = pressureHazardAnimation > 0
+              ? 0.65 + Math.sin(time * 22) * 0.25
+              : 0.75;
+            ctx.save();
+            ctx.translate(x + TILE_SIZE / 2, y + TILE_SIZE / 2);
+            ctx.fillStyle = `rgba(218, 73, 56, ${pulse})`;
+            ctx.strokeStyle = '#f0bd83';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(0, 0, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(2, -8);
+            ctx.lineTo(7, -13);
+            ctx.stroke();
+            if (pressureHazardAnimation > 0) {
+              ctx.strokeStyle = `rgba(255, 180, 94, ${pulse})`;
+              ctx.beginPath();
+              ctx.arc(0, 0, 13 + (0.8 - pressureHazardAnimation) * 15, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+        } else if (tile === 16) {
+          ctx.fillStyle = '#302b3a';
+          ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          ctx.strokeStyle = '#c8ad83';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x + 6, y + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+          ctx.fillStyle = '#e2c58d';
+          ctx.font = 'bold 16px Cinzel, Georgia, serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(pressurePuzzleClueMapped ? 'R' : '?', x + TILE_SIZE / 2, y + 25);
+          ctx.textAlign = 'start';
         } else if (tile === 11) {
           ctx.fillStyle = inVision ? '#2d293b' : '#151321';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -1385,11 +1665,13 @@
   const continueLevel4Btn = document.getElementById('continue-level4-btn');
   const continueLevel5Btn = document.getElementById('continue-level5-btn');
   const continueLevel6Btn = document.getElementById('continue-level6-btn');
+  const continueLevel7Btn = document.getElementById('continue-level7-btn');
   const level2Btn = document.getElementById('level2-btn');
   const level3Btn = document.getElementById('level3-btn');
   const level4Btn = document.getElementById('level4-btn');
   const level5Btn = document.getElementById('level5-btn');
   const level6Btn = document.getElementById('level6-btn');
+  const level7Btn = document.getElementById('level7-btn');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -1411,6 +1693,8 @@
     level5Btn.textContent = level5Unlocked ? "Level 5 · Moving Danger" : "Level 5 · Locked";
     level6Btn.disabled = !level6Unlocked;
     level6Btn.textContent = level6Unlocked ? "Level 6 · Dark Ruins" : "Level 6 · Locked";
+    level7Btn.disabled = !level7Unlocked;
+    level7Btn.textContent = level7Unlocked ? "Level 7 · Pressure Plates" : "Level 7 · Locked";
   }
   updateLevelUnlockUI();
 
@@ -1428,11 +1712,21 @@
           ? createMovingDangerMap()
           : currentLevelIndex === 5
             ? createDarkRuinsMap()
-            : createBrokenFloorMap(currentLevelIndex);
+            : currentLevelIndex === 6
+              ? createPressurePlatesMap()
+              : createBrokenFloorMap(currentLevelIndex);
     if (currentLevelIndex < 3) addRandomSpikeTraps(levelsData[currentLevelIndex].map, currentLevelIndex);
     movingHazards = currentLevelIndex === 4 ? createMovingHazards() : [];
     movingHazardCooldown = 0;
     darkRuinsLanternCollected = false;
+    pressurePuzzleClueMapped = false;
+    pressurePlatesMapped = [false, false];
+    pressurePlatesActivated = [false, false];
+    pressureSwitchActivated = false;
+    pressureDoorOpen = false;
+    pressureDoorOpening = 0;
+    pressureHazardTriggered = false;
+    pressureHazardAnimation = 0;
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
@@ -1462,13 +1756,16 @@
     continueLevel4Btn.classList.add('hidden');
     continueLevel5Btn.classList.add('hidden');
     continueLevel6Btn.classList.add('hidden');
+    continueLevel7Btn.classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
       : currentLevelIndex === 4
         ? "Watch the patrols, follow their warnings, and time your route to the exit."
         : currentLevelIndex === 5
           ? "Map beyond your light, discover hidden passages, and find the exit. An optional lantern increases your light radius."
-          : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
+          : currentLevelIndex === 6
+            ? "Map the rune clue and both pressure plates, press them, then use E at the switch to open the locked door."
+            : "Explore and map the ruin, watch for hidden spike traps and unstable floors, then reach the glowing exit.";
   }
 
   function renderTutorialStep() {
@@ -1497,6 +1794,14 @@
       "Find the ancient lantern on the floor to increase your light radius. It is optional; the exit is reachable without it.",
       "Use your light and map to navigate the unknown corridors and discover the exit."
     ];
+    const pressurePlatesTutorial = [
+      "The eastern exit is sealed. Read the rune clue, activate both pressure plates, then use the switch to open the door.",
+      "Move with W, A, S, D or the Arrow Keys. Pressure plates stay activated once stepped on.",
+      "Press SPACE or left-click nearby tiles to map clues, plates, switches, doors, and triggered hazards.",
+      "Map the rune clue and both plate sigils. Step on both plates; either order works.",
+      "Stand near the ancient switch and press E. When the door opens, cross it to reach the exit.",
+      "A mapped bomb trap is marked as dangerous. Avoid it or lose health when it triggers."
+    ];
     tutorialStepLabel.textContent = `STEP ${tutorialIndex + 1} OF ${tutorialSteps.length}`;
     tutorialTitle.textContent = step.title;
     tutorialText.textContent = currentLevelIndex === 3
@@ -1505,7 +1810,9 @@
         ? movingDangerTutorial[tutorialIndex]
         : currentLevelIndex === 5
           ? darkRuinsTutorial[tutorialIndex]
-          : step.text;
+          : currentLevelIndex === 6
+            ? pressurePlatesTutorial[tutorialIndex]
+            : step.text;
     tutorialBackBtn.disabled = tutorialIndex === 0;
     tutorialNextBtn.textContent = tutorialIndex === tutorialSteps.length - 1 ? "Start Exploring" : "Next";
   }
@@ -1558,11 +1865,15 @@
   level6Btn.addEventListener('click', () => {
     if (level6Unlocked) startGame(true, 5);
   });
+  level7Btn.addEventListener('click', () => {
+    if (level7Unlocked) startGame(true, 6);
+  });
   continueLevel2Btn.addEventListener('click', () => { startGame(false, 1); });
   continueLevel3Btn.addEventListener('click', () => { startGame(false, 2); });
   continueLevel4Btn.addEventListener('click', () => { startGame(false, 3); });
   continueLevel5Btn.addEventListener('click', () => { startGame(false, 4); });
   continueLevel6Btn.addEventListener('click', () => { startGame(false, 5); });
+  continueLevel7Btn.addEventListener('click', () => { startGame(false, 6); });
 
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
