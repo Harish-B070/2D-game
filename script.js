@@ -83,6 +83,7 @@
   canvas.height = HEIGHT;
 
   let time = 0;
+  let hudRefreshTimer = 0;
   let gameStarted = false;
   let isPaused = false;
   let screenShake = 0;
@@ -767,7 +768,7 @@
     x: SPAWN_X,
     y: SPAWN_Y,
     radius: 13,
-    speed: 2.6,
+    speed: 156,
     dx: 0,
     dy: 0,
     facing: 'DOWN',
@@ -846,20 +847,23 @@
       }
     }
 
-    particles = particles.filter(particle => {
+    let activeParticles = 0;
+    for (let index = 0; index < particles.length; index++) {
+      const particle = particles[index];
       particle.life -= dt;
       particle.x += particle.vx * dt;
       particle.y += particle.vy * dt;
       particle.vy += particle.gravity * dt;
-      return particle.life > 0;
-    });
+      if (particle.life > 0) particles[activeParticles++] = particle;
+    }
+    particles.length = activeParticles;
 
     if (gameStarted && !isPaused && !levelComplete && player.isMoving) {
       walkDustTimer -= dt;
       if (walkDustTimer <= 0) {
         walkDustTimer = 0.12;
-        const trailingX = player.x - player.dx * 4;
-        const trailingY = player.y - player.dy * 4 + 9;
+        const trailingX = player.x - player.dx / player.speed * 4;
+        const trailingY = player.y - player.dy / player.speed * 4 + 9;
         spawnParticle(trailingX, trailingY, 'rgba(190, 174, 143, 0.72)',
           (Math.random() - 0.5) * 12, -8 - Math.random() * 8, 0.35, 2, -8);
       }
@@ -1333,6 +1337,7 @@
     if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return true;
     const tile = levelsData[currentLevelIndex].map[row][col];
     return tile === 0 || tile === 4 ||
+      (tile === 10 && mappedStatusGrid[row][col] === 0) ||
       (tile === 13 && isPressurePuzzleLevel() && !pressureDoorOpen) ||
       (tile === 8 && collapseStatesGrid[row][col] === 2);
   }
@@ -1797,16 +1802,23 @@
 
     player.dx = 0; player.dy = 0; player.isMoving = false;
     let moved = false;
-    if (keys['w'] || keys['arrowup']) { player.dy = -player.speed; player.facing = 'UP'; moved = true; }
-    if (keys['s'] || keys['arrowdown']) { player.dy = player.speed; player.facing = 'DOWN'; moved = true; }
-    if (keys['a'] || keys['arrowleft']) { player.dx = -player.speed; player.facing = 'LEFT'; moved = true; }
-    if (keys['d'] || keys['arrowright']) { player.dx = player.speed; player.facing = 'RIGHT'; moved = true; }
+    let inputX = 0;
+    let inputY = 0;
+    if (keys['w'] || keys['arrowup']) { inputY -= 1; player.facing = 'UP'; moved = true; }
+    if (keys['s'] || keys['arrowdown']) { inputY += 1; player.facing = 'DOWN'; moved = true; }
+    if (keys['a'] || keys['arrowleft']) { inputX -= 1; player.facing = 'LEFT'; moved = true; }
+    if (keys['d'] || keys['arrowright']) { inputX += 1; player.facing = 'RIGHT'; moved = true; }
 
     if (moved) {
+      const inputLength = Math.hypot(inputX, inputY);
+      player.dx = inputX / inputLength * player.speed;
+      player.dy = inputY / inputLength * player.speed;
       player.isMoving = true;
       let prevX = player.x, prevY = player.y;
-      if (!checkPlayerCollision(player.x + player.dx, player.y)) player.x += player.dx;
-      if (!checkPlayerCollision(player.x, player.y + player.dy)) player.y += player.dy;
+      const stepX = player.dx * dt;
+      const stepY = player.dy * dt;
+      if (!checkPlayerCollision(player.x + stepX, player.y)) player.x += stepX;
+      if (!checkPlayerCollision(player.x, player.y + stepY)) player.y += stepY;
       const distanceMoved = Math.hypot(player.x - prevX, player.y - prevY);
       player.isMoving = distanceMoved > 0;
       if (distanceMoved > 0) {
@@ -2261,7 +2273,10 @@
     ctx.stroke();
 
     ctx.fillStyle = '#b99a64';
-    ctx.beginPath(); ctx.roundRect(-9, -10 - bounce, 18, 20, 4); ctx.fill();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(-9, -10 - bounce, 18, 20, 4);
+    else ctx.rect(-9, -10 - bounce, 18, 20);
+    ctx.fill();
     ctx.strokeStyle = '#ffdf73'; ctx.lineWidth = 1; ctx.stroke();
 
     ctx.strokeStyle = '#806440';
@@ -2877,7 +2892,7 @@
   }
 
   function render(delta) {
-    const dt = delta * 0.001;
+    const dt = Math.min(delta * 0.001, 0.05);
     time += dt;
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
@@ -2895,7 +2910,11 @@
       player.animTimer += dt * (player.isMoving && !isPaused ? 12 : 2);
       drawGameArena();
       if (finalEscapeActive) drawFinalEscapeSequence();
-      updateHUDDOM();
+      hudRefreshTimer -= dt;
+      if (hudRefreshTimer <= 0) {
+        updateHUDDOM();
+        hudRefreshTimer = 0.1;
+      }
     }
     updateVisualEffects(dt);
     drawSceneTransition();
@@ -3325,6 +3344,7 @@
     player.y = SPAWN_Y;
     player.dx = 0;
     player.dy = 0;
+    hudRefreshTimer = 0;
     player.isMoving = false;
     lastAudioTileRow = Math.floor(player.y / TILE_SIZE);
     lastAudioTileCol = Math.floor(player.x / TILE_SIZE);
