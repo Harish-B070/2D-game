@@ -64,6 +64,19 @@
       <canvas id="gameCanvas" width="1000" height="720">
         Your browser does not support the canvas element.
       </canvas>
+      <div id="touch-controls" class="touch-controls" aria-label="Touch movement and action controls">
+        <div class="touch-dpad" aria-label="Movement">
+          <button type="button" class="touch-key touch-up" data-key="w" aria-label="Move up">▲</button>
+          <button type="button" class="touch-key touch-left" data-key="a" aria-label="Move left">◀</button>
+          <button type="button" class="touch-key touch-down" data-key="s" aria-label="Move down">▼</button>
+          <button type="button" class="touch-key touch-right" data-key="d" aria-label="Move right">▶</button>
+        </div>
+        <div class="touch-actions">
+          <button type="button" id="touch-scan-btn">Scan</button>
+          <button type="button" id="touch-use-btn">Use</button>
+          <button type="button" id="touch-pause-btn" aria-label="Pause">Ⅱ</button>
+        </div>
+      </div>
 
       <!-- Start Menu Overlay -->
       <div id="start-menu" class="menu-screen">
@@ -74,6 +87,7 @@
 
         <div class="button-group">
           <button class="menu-btn" id="play-btn">Play Game</button>
+          <button class="menu-btn hidden" id="continue-btn">Continue Game</button>
           <button class="menu-btn" id="level2-btn" disabled>Level 2 · Locked</button>
           <button class="menu-btn" id="level3-btn" disabled>Level 3 · Locked</button>
           <button class="menu-btn" id="level4-btn" disabled>Level 4 · Locked</button>
@@ -85,6 +99,7 @@
           <button class="menu-btn" id="level10-btn" disabled>Level 10 · Locked</button>
           <button class="menu-btn" id="instruction-btn">Instructions</button>
           <button class="menu-btn" id="setting-btn">Settings</button>
+          <button class="menu-btn" id="achievements-btn">Achievements</button>
           <button class="menu-btn" id="credits-btn">Credits</button>
         </div>
       </div>
@@ -94,32 +109,64 @@
         <h2>Game Paused</h2>
         <p>Take a breath, explorer. Review your route strategy.</p>
         <button class="menu-btn" id="resume-btn" style="margin-bottom: 12px; width: 100%;">Resume Game</button>
+        <button class="menu-btn" id="pause-save-btn" style="margin-bottom: 12px; width: 100%;">Save Progress</button>
+        <button class="menu-btn" id="pause-restart-btn" style="margin-bottom: 12px; width: 100%;">Restart Level</button>
+        <button class="menu-btn" id="pause-settings-btn" style="margin-bottom: 12px; width: 100%;">Settings</button>
         <button class="close-btn" data-target="pause-menu" style="width: 100%;">Quit to Menu</button>
       </div>
 
       <!-- Instructions Panel -->
       <div id="instruction-panel" class="modal-panel hidden">
         <h2>Instructions</h2>
-        <p>Use <strong>WASD</strong> or <strong>Arrow Keys</strong> to move.<br>Press <strong>[SPACE]</strong> or Left-Click to scan nearby tiles, reveal hidden traps, and map shortcuts. In Dark Ruins, Space maps beyond your light. On Pressure Plates, map the clue, press both plates, then stand by the switch and press <strong>E</strong> to open the door. In Collapse, cracked floors fall after you step on them; watch their countdown. In Hazard Storm and The Final Escape, follow patrol warnings and map the altar puzzle before opening the gate.<br>Right-Click to plan a route.</p>
+        <p>Use <strong>WASD</strong> or <strong>Arrow Keys</strong> to move. On phones and tablets, use the on-screen arrows.<br>Press <strong>[SPACE]</strong> or tap Scan to reveal nearby tiles and traps. On Pressure Plates, map the clue, press both plates, then stand by the switch and press <strong>E</strong> (or Use) to open the door. Right-click or drag on the map to plan a route.</p>
         <button class="close-btn" data-target="instruction-panel">Close</button>
       </div>
 
       <!-- Settings Panel -->
-      <div id="setting-panel" class="modal-panel hidden">
-        <h2>Settings</h2>
+      <div id="setting-panel" class="modal-panel hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <h2 id="settings-title">Settings</h2>
         <div class="setting-item">
-          <label for="vol-slider">Master Volume <output id="vol-value">80%</output></label>
-          <input id="vol-slider" type="range" min="0" max="100" value="80">
+          <label for="music-volume">Music Volume <output id="music-volume-value">55%</output></label>
+          <input id="music-volume" type="range" min="0" max="100" value="55">
+        </div>
+        <div class="setting-item">
+          <label for="effects-volume">Sound Effects Volume <output id="effects-volume-value">65%</output></label>
+          <input id="effects-volume" type="range" min="0" max="100" value="65">
         </div>
         <label class="setting-toggle" for="music-toggle">
-          <span><strong>Background Music</strong><small>Soft ambient temple tones</small></span>
+          <span><strong>Background Music</strong><small>Ancient adventure melody</small></span>
           <input id="music-toggle" type="checkbox" checked>
         </label>
         <label class="setting-toggle" for="sound-toggle">
           <span><strong>Sound Effects</strong><small>Movement, mapping, and hazards</small></span>
           <input id="sound-toggle" type="checkbox" checked>
         </label>
+        <div class="setting-item">
+          <label for="difficulty-select">Difficulty <small>Applies on the next level or restart</small></label>
+          <select id="difficulty-select">
+            <option value="explorer">Explorer · 5 hearts</option>
+            <option value="standard">Standard · 3 hearts</option>
+            <option value="veteran">Veteran · 2 hearts</option>
+          </select>
+        </div>
+        <label class="setting-toggle" for="touch-controls-toggle">
+          <span><strong>Touch Controls</strong><small>Show the on-screen pad on any device</small></span>
+          <input id="touch-controls-toggle" type="checkbox">
+        </label>
+        <p class="settings-help">Keyboard: WASD or arrow keys to move, Space to scan, E to use a switch, C to clear a route, Esc to dismiss a panel.</p>
         <button class="close-btn" data-target="setting-panel">Close</button>
+      </div>
+
+      <div id="achievements-panel" class="modal-panel hidden" role="dialog" aria-modal="true" aria-labelledby="achievements-title">
+        <h2 id="achievements-title">Achievements</h2>
+        <ul id="achievement-list" class="achievement-list">
+          <li class="achievement-item" data-achievement="first-escape"><strong>First Escape</strong><span>Complete your first level.</span></li>
+          <li class="achievement-item" data-achievement="cartographer"><strong>Cartographer</strong><span>Explore every walkable tile in a level.</span></li>
+          <li class="achievement-item" data-achievement="steady-hand"><strong>Steady Hand</strong><span>Finish a level with all hearts intact.</span></li>
+          <li class="achievement-item" data-achievement="lantern-bearer"><strong>Lantern Bearer</strong><span>Find the optional lantern in Dark Ruins.</span></li>
+          <li class="achievement-item" data-achievement="temple-escaped"><strong>Temple Escaped</strong><span>Complete the full expedition.</span></li>
+        </ul>
+        <button class="close-btn" data-target="achievements-panel">Close</button>
       </div>
 
       <!-- Credits Panel -->

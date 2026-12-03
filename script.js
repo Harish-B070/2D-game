@@ -3,6 +3,79 @@
   const ctx = canvas.getContext('2d');
   const WIDTH = 1000;
   const HEIGHT = 720;
+  const PROGRESS_STORAGE_KEY = 'ruinsMappingProgressV1';
+  const DIFFICULTY_PRESETS = {
+    explorer: { label: 'EXPLORER', hearts: 5 },
+    standard: { label: 'STANDARD', hearts: 3 },
+    veteran: { label: 'VETERAN', hearts: 2 }
+  };
+  const ACHIEVEMENTS = [
+    'first-escape',
+    'cartographer',
+    'steady-hand',
+    'lantern-bearer',
+    'temple-escaped'
+  ];
+
+  let storageWarningShown = false;
+  function readStoredValue(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      if (!storageWarningShown) {
+        console.warn('Local storage is unavailable; saved settings and progress may not persist.', error);
+        storageWarningShown = true;
+      }
+      return null;
+    }
+  }
+
+  function writeStoredValue(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (error) {
+      if (!storageWarningShown) {
+        console.warn('Could not save game data to local storage.', error);
+        storageWarningShown = true;
+      }
+      return false;
+    }
+  }
+
+  function removeStoredValue(key) {
+    try {
+      localStorage.removeItem(key);
+      return true;
+    } catch (error) {
+      if (!storageWarningShown) {
+        console.warn('Could not clear saved game data from local storage.', error);
+        storageWarningShown = true;
+      }
+      return false;
+    }
+  }
+
+  function readStoredBoolean(key, fallback) {
+    const stored = readStoredValue(key);
+    return stored === null ? fallback : stored === 'true';
+  }
+
+  function readStoredVolume(key, fallback) {
+    const stored = Number(readStoredValue(key));
+    return Number.isFinite(stored) ? Math.min(100, Math.max(0, stored)) : fallback;
+  }
+
+  const storedDifficulty = readStoredValue('ruinsMappingDifficulty');
+  let difficultyMode = Object.prototype.hasOwnProperty.call(DIFFICULTY_PRESETS, storedDifficulty)
+    ? storedDifficulty
+    : 'standard';
+  let musicVolume = readStoredVolume('ruinsMappingMusicVolume', 55);
+  let effectsVolume = readStoredVolume('ruinsMappingEffectsVolume', 65);
+  let touchControlsEnabled = readStoredBoolean(
+    'ruinsMappingTouchControls',
+    window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : false
+  );
 
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
@@ -24,8 +97,8 @@
   let musicGain = null;
   let effectsGain = null;
   let audioResumePending = false;
-  let musicEnabled = true;
-  let soundEffectsEnabled = true;
+  let musicEnabled = readStoredBoolean('ruinsMappingMusicEnabled', true);
+  let soundEffectsEnabled = readStoredBoolean('ruinsMappingEffectsEnabled', true);
   let musicTimer = null;
   let musicNoteIndex = 0;
   let activeAudioVoices = 0;
@@ -39,6 +112,8 @@
   let playerScore = 1000;
   let expeditionScore = 0;
   let playerHealth = 3;
+  let maxPlayerHealth = DIFFICULTY_PRESETS[difficultyMode].hearts;
+  let progressSaveTimer = 0;
   let finalEscapeActive = false;
   let finalEscapeElapsed = 0;
   let finalEscapeStats = null;
