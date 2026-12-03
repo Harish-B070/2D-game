@@ -62,7 +62,9 @@
   }
 
   function readStoredVolume(key, fallback) {
-    const stored = Number(readStoredValue(key));
+    const rawValue = readStoredValue(key);
+    if (rawValue === null) return fallback;
+    const stored = Number(rawValue);
     return Number.isFinite(stored) ? Math.min(100, Math.max(0, stored)) : fallback;
   }
 
@@ -113,6 +115,7 @@
   let expeditionScore = 0;
   let playerHealth = 3;
   let maxPlayerHealth = DIFFICULTY_PRESETS[difficultyMode].hearts;
+  let activeDifficultyMode = difficultyMode;
   let progressSaveTimer = 0;
   let finalEscapeActive = false;
   let finalEscapeElapsed = 0;
@@ -1120,17 +1123,22 @@
   }
 
   function updateAudioLevels() {
-    const volume = Number(document.getElementById('vol-slider').value) / 100;
+    const musicLevel = Number(document.getElementById('music-volume').value) / 100;
+    const effectsLevel = Number(document.getElementById('effects-volume').value) / 100;
     const now = audioContext ? audioContext.currentTime : 0;
     const ramp = 0.04;
-    document.getElementById('vol-value').value = `${Math.round(volume * 100)}%`;
-    document.getElementById('vol-value').textContent = `${Math.round(volume * 100)}%`;
+    const musicValue = document.getElementById('music-volume-value');
+    const effectsValue = document.getElementById('effects-volume-value');
+    musicValue.value = `${Math.round(musicLevel * 100)}%`;
+    musicValue.textContent = `${Math.round(musicLevel * 100)}%`;
+    effectsValue.value = `${Math.round(effectsLevel * 100)}%`;
+    effectsValue.textContent = `${Math.round(effectsLevel * 100)}%`;
     if (!audioContext) return;
 
-    masterGain.gain.setTargetAtTime(volume * 0.55, now, ramp);
-    musicGain.gain.setTargetAtTime(musicEnabled && volume > 0 ? 0.2 : 0, now, ramp);
-    effectsGain.gain.setTargetAtTime(soundEffectsEnabled && volume > 0 ? 0.38 : 0, now, ramp);
-    if (volume === 0) stopMusicLoop();
+    masterGain.gain.setTargetAtTime(0.55, now, ramp);
+    musicGain.gain.setTargetAtTime(musicEnabled ? musicLevel * 0.2 : 0, now, ramp);
+    effectsGain.gain.setTargetAtTime(soundEffectsEnabled ? effectsLevel * 0.38 : 0, now, ramp);
+    if (!musicEnabled || musicLevel === 0) stopMusicLoop();
     else if (musicEnabled && audioContext.state === 'running') startMusicLoop();
   }
 
@@ -1212,7 +1220,7 @@
 
   function startMusicLoop() {
     if (!musicEnabled || !audioContext || audioContext.state !== 'running' ||
-        Number(document.getElementById('vol-slider').value) === 0 || musicTimer !== null) return;
+        Number(document.getElementById('music-volume').value) === 0 || musicTimer !== null) return;
 
     const step = musicNoteIndex;
     const frequency = ambientMelody[step];
@@ -1231,6 +1239,7 @@
 
   function setMusicEnabled(enabled) {
     musicEnabled = enabled;
+    writeStoredValue('ruinsMappingMusicEnabled', String(enabled));
     if (enabled) initializeAudio();
     else {
       stopMusicLoop();
@@ -1240,6 +1249,7 @@
 
   function setSoundEffectsEnabled(enabled) {
     soundEffectsEnabled = enabled;
+    writeStoredValue('ruinsMappingEffectsEnabled', String(enabled));
     if (enabled) initializeAudio();
     else updateAudioLevels();
   }
@@ -1962,7 +1972,7 @@
       route: Math.round(routeEfficiency * LEVEL_SCORE_POINTS.route / 100),
       moves: Math.round(moveRatio * LEVEL_SCORE_POINTS.moves),
       time: Math.round(Math.max(0, 1 - levelTimer / (parSeconds * 2)) * LEVEL_SCORE_POINTS.time),
-      health: playerHealth * (LEVEL_SCORE_POINTS.health / 3),
+      health: Math.round(playerHealth * (LEVEL_SCORE_POINTS.health / maxPlayerHealth)),
       optionalReward: darkRuinsLanternCollected ? LEVEL_SCORE_POINTS.optionalReward : 0
     };
     const awardedPoints = Object.values(bonuses).reduce((total, points) => total + points, 0);
@@ -1986,6 +1996,7 @@
       moves: moveCount,
       time: levelTimer,
       health: playerHealth,
+      maxHealth: maxPlayerHealth,
       explorationPercent: stats.percent,
       safeMappingPercent: stats.safeMappingPercent,
       mappedSafeTiles: stats.mappedSafeTiles,
@@ -2052,7 +2063,7 @@
     document.getElementById('completion-route-efficiency').textContent = `${result.routeEfficiency}%`;
     document.getElementById('completion-moves').textContent = `${result.moves} / ${record.bestMoves}`;
     document.getElementById('completion-time-health').textContent =
-      `${formatCompletionTime(result.time)} / ${result.health} ❤`;
+      `${formatCompletionTime(result.time)} / ${result.health} of ${result.maxHealth} ❤`;
     document.getElementById('completion-reward').textContent =
       `+${result.awardedPoints.toLocaleString()} points · ${result.stars} star${result.stars === 1 ? '' : 's'}` +
       (result.optionalRewardFound ? ' · Ancient Lantern bonus +100' : '');
@@ -2076,7 +2087,7 @@
     const secs = String(Math.floor(levelTimer % 60)).padStart(2, '0');
 
     document.getElementById('hud-level').textContent = levelsData[currentLevelIndex].name;
-    document.getElementById('hud-difficulty').textContent = levelsData[currentLevelIndex].difficulty;
+    document.getElementById('hud-difficulty').textContent = DIFFICULTY_PRESETS[difficultyMode].label;
     document.getElementById('hud-timer').textContent = `${mins}:${secs}`;
     document.getElementById('hud-moves').textContent = moveCount;
     document.getElementById('hud-score').textContent = playerScore;
@@ -2899,7 +2910,7 @@
   function initializeAudio() {
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextConstructor || (!musicEnabled && !soundEffectsEnabled) ||
-        Number(document.getElementById('vol-slider').value) === 0) return;
+        (musicVolume === 0 && effectsVolume === 0)) return;
     if (!audioContext) {
       try {
         audioContext = new AudioContextConstructor();
@@ -2963,6 +2974,225 @@
     Object.keys(keys).forEach(key => { keys[key] = false; });
   }
 
+  function isValidGrid(grid, maximum) {
+    return Array.isArray(grid) && grid.length === ROWS &&
+      grid.every(row => Array.isArray(row) && row.length === COLS &&
+        row.every(value => Number.isInteger(value) && value >= 0 && value <= maximum));
+  }
+
+  function isValidPosition(position) {
+    return position && Number.isInteger(position.row) && Number.isInteger(position.col) &&
+      position.row >= 0 && position.row < ROWS && position.col >= 0 && position.col < COLS;
+  }
+
+  function isValidProgressSnapshot(snapshot) {
+    if (!snapshot || snapshot.version !== 1 ||
+        !Number.isInteger(snapshot.levelIndex) || snapshot.levelIndex < 0 ||
+        snapshot.levelIndex >= levelsData.length ||
+        !Object.prototype.hasOwnProperty.call(DIFFICULTY_PRESETS, snapshot.difficulty) ||
+        snapshot.maxHealth !== DIFFICULTY_PRESETS[snapshot.difficulty].hearts ||
+        !Number.isFinite(snapshot.playerX) || !Number.isFinite(snapshot.playerY) ||
+        snapshot.playerX < 0 || snapshot.playerX > WIDTH ||
+        snapshot.playerY < 0 || snapshot.playerY > HEIGHT ||
+        !Number.isFinite(snapshot.levelTimer) || snapshot.levelTimer < 0 ||
+        !Number.isInteger(snapshot.moveCount) || snapshot.moveCount < 0 ||
+        !Number.isFinite(snapshot.totalTravelDistance) || snapshot.totalTravelDistance < 0 ||
+        !Number.isFinite(snapshot.playerScore) ||
+        !Number.isFinite(snapshot.expeditionScore) ||
+        !Number.isInteger(snapshot.playerHealth) || snapshot.playerHealth < 1 ||
+        snapshot.playerHealth > snapshot.maxHealth ||
+        !Number.isFinite(snapshot.playerVisionRadius) || snapshot.playerVisionRadius <= 0 ||
+        !Number.isFinite(snapshot.movingHazardCooldown) || snapshot.movingHazardCooldown < 0 ||
+        !Number.isFinite(snapshot.pressureDoorOpening) || snapshot.pressureDoorOpening < 0 ||
+        !isValidGrid(snapshot.map, 16) ||
+        !isValidGrid(snapshot.exploredGrid, 1) ||
+        !isValidGrid(snapshot.mappedStatusGrid, 2) ||
+        !isValidGrid(snapshot.activatedTrapsGrid, 1) ||
+        !isValidGrid(snapshot.collapseStatesGrid, 2) ||
+        !Array.isArray(snapshot.collapseTimersGrid) ||
+        snapshot.collapseTimersGrid.length !== ROWS ||
+        !snapshot.collapseTimersGrid.every(row => Array.isArray(row) && row.length === COLS &&
+          row.every(value => Number.isFinite(value) && value >= 0)) ||
+        !Array.isArray(snapshot.pressurePlatesMapped) || snapshot.pressurePlatesMapped.length !== 2 ||
+        !snapshot.pressurePlatesMapped.every(value => typeof value === 'boolean') ||
+        !Array.isArray(snapshot.pressurePlatesActivated) || snapshot.pressurePlatesActivated.length !== 2 ||
+        !snapshot.pressurePlatesActivated.every(value => typeof value === 'boolean') ||
+        !Array.isArray(snapshot.plannedRoute) ||
+        !snapshot.plannedRoute.every(isValidPosition) ||
+        !Array.isArray(snapshot.movingHazards) ||
+        !snapshot.movingHazards.every(hazard => hazard &&
+          Array.isArray(hazard.route) && hazard.route.length > 0 &&
+          hazard.route.every(isValidPosition) &&
+          Number.isInteger(hazard.routeIndex) && hazard.routeIndex >= 0 &&
+          hazard.routeIndex < hazard.route.length &&
+          Number.isFinite(hazard.secondsUntilMove) &&
+          Number.isFinite(hazard.animationRemaining) &&
+          hazard.previousPosition && isValidPosition(hazard.previousPosition))) return false;
+    return true;
+  }
+
+  function readProgressSnapshot() {
+    const stored = readStoredValue(PROGRESS_STORAGE_KEY);
+    if (!stored) return null;
+    let snapshot;
+    try {
+      snapshot = JSON.parse(stored);
+    } catch (error) {
+      console.warn('Saved progress could not be read and will be discarded.', error);
+      removeStoredValue(PROGRESS_STORAGE_KEY);
+      return null;
+    }
+    if (!isValidProgressSnapshot(snapshot)) {
+      console.warn('Saved progress is invalid and will be discarded.');
+      removeStoredValue(PROGRESS_STORAGE_KEY);
+      return null;
+    }
+    return snapshot;
+  }
+
+  function saveProgress() {
+    if (!gameStarted || levelComplete) return false;
+    const snapshot = {
+      version: 1,
+      levelIndex: currentLevelIndex,
+      difficulty: activeDifficultyMode,
+      maxHealth: maxPlayerHealth,
+      map: levelsData[currentLevelIndex].map.map(row => row.slice()),
+      exploredGrid: exploredGrid.map(row => row.slice()),
+      mappedStatusGrid: mappedStatusGrid.map(row => row.slice()),
+      activatedTrapsGrid: activatedTrapsGrid.map(row => row.slice()),
+      collapseStatesGrid: collapseStatesGrid.map(row => row.slice()),
+      collapseTimersGrid: collapseTimersGrid.map(row => row.slice()),
+      movingHazards: movingHazards.map(hazard => ({
+        route: hazard.route.map(position => ({ row: position.row, col: position.col })),
+        routeIndex: hazard.routeIndex,
+        secondsUntilMove: hazard.secondsUntilMove,
+        warningShown: hazard.warningShown,
+        previousPosition: { row: hazard.previousPosition.row, col: hazard.previousPosition.col },
+        animationRemaining: hazard.animationRemaining
+      })),
+      movingHazardCooldown,
+      darkRuinsLanternCollected,
+      pressurePuzzleClueMapped,
+      pressurePlatesMapped: pressurePlatesMapped.slice(),
+      pressurePlatesActivated: pressurePlatesActivated.slice(),
+      pressureSwitchActivated,
+      pressureDoorOpen,
+      pressureDoorOpening,
+      pressureHazardTriggered,
+      playerX: player.x,
+      playerY: player.y,
+      playerVisionRadius: player.visionRadius,
+      levelTimer,
+      moveCount,
+      totalTravelDistance,
+      playerScore,
+      playerHealth,
+      expeditionScore,
+      plannedRoute: plannedRoute.map(position => ({ row: position.row, col: position.col }))
+    };
+    try {
+      if (!writeStoredValue(PROGRESS_STORAGE_KEY, JSON.stringify(snapshot))) return false;
+      if (continueBtn) continueBtn.classList.remove('hidden');
+      return true;
+    } catch (error) {
+      if (!storageWarningShown) {
+        console.warn('Could not serialize the current game progress.', error);
+        storageWarningShown = true;
+      }
+      return false;
+    }
+  }
+
+  function restoreProgress(snapshot) {
+    resetLevel(snapshot.levelIndex);
+    activeDifficultyMode = snapshot.difficulty;
+    maxPlayerHealth = snapshot.maxHealth;
+    levelsData[currentLevelIndex].map = snapshot.map.map(row => row.slice());
+    exploredGrid = snapshot.exploredGrid.map(row => row.slice());
+    mappedStatusGrid = snapshot.mappedStatusGrid.map(row => row.slice());
+    activatedTrapsGrid = snapshot.activatedTrapsGrid.map(row => row.slice());
+    collapseStatesGrid = snapshot.collapseStatesGrid.map(row => row.slice());
+    collapseTimersGrid = snapshot.collapseTimersGrid.map(row => row.slice());
+    movingHazards = snapshot.movingHazards.map(hazard => ({
+      route: hazard.route.map(position => ({ row: position.row, col: position.col })),
+      routeIndex: hazard.routeIndex,
+      secondsUntilMove: hazard.secondsUntilMove,
+      warningShown: hazard.warningShown,
+      previousPosition: { row: hazard.previousPosition.row, col: hazard.previousPosition.col },
+      animationRemaining: hazard.animationRemaining
+    }));
+    movingHazardCooldown = snapshot.movingHazardCooldown;
+    darkRuinsLanternCollected = snapshot.darkRuinsLanternCollected === true;
+    pressurePuzzleClueMapped = snapshot.pressurePuzzleClueMapped === true;
+    pressurePlatesMapped = snapshot.pressurePlatesMapped.slice();
+    pressurePlatesActivated = snapshot.pressurePlatesActivated.slice();
+    pressureSwitchActivated = snapshot.pressureSwitchActivated === true;
+    pressureDoorOpen = snapshot.pressureDoorOpen === true;
+    pressureDoorOpening = snapshot.pressureDoorOpening;
+    pressureHazardTriggered = snapshot.pressureHazardTriggered === true;
+    player.x = snapshot.playerX;
+    player.y = snapshot.playerY;
+    player.visionRadius = snapshot.playerVisionRadius;
+    player.dx = 0;
+    player.dy = 0;
+    player.isMoving = false;
+    levelTimer = snapshot.levelTimer;
+    moveCount = snapshot.moveCount;
+    totalTravelDistance = snapshot.totalTravelDistance;
+    playerScore = snapshot.playerScore;
+    playerHealth = snapshot.playerHealth;
+    expeditionScore = snapshot.expeditionScore;
+    plannedRoute = snapshot.plannedRoute.map(position => ({ row: position.row, col: position.col }));
+    lastAudioTileRow = Math.floor(player.y / TILE_SIZE);
+    lastAudioTileCol = Math.floor(player.x / TILE_SIZE);
+    progressSaveTimer = 0;
+    levelComplete = false;
+    gameStarted = true;
+    isPaused = false;
+    startMenu.classList.add('hidden');
+    startMenu.style.opacity = '0';
+    pauseMenu.classList.add('hidden');
+    tutorialPanel.classList.add('hidden');
+    sceneTransitionTimer = 0.65;
+    clearPressedKeys();
+    initializeAudio();
+    updateHUDDOM();
+  }
+
+  function refreshContinueButton() {
+    if (continueBtn) continueBtn.classList.toggle('hidden', !readProgressSnapshot());
+  }
+
+  function getSavedAchievements() {
+    const stored = readStoredValue('ruinsMappingAchievements');
+    if (!stored) return [];
+    try {
+      const saved = JSON.parse(stored);
+      return Array.isArray(saved) ? saved.filter(id => ACHIEVEMENTS.includes(id)) : [];
+    } catch (error) {
+      console.warn('Saved achievements could not be read; starting a new achievement list.', error);
+      return [];
+    }
+  }
+
+  function renderAchievements() {
+    const saved = getSavedAchievements();
+    document.querySelectorAll('[data-achievement]').forEach(item => {
+      const unlocked = saved.includes(item.dataset.achievement);
+      item.classList.toggle('unlocked', unlocked);
+      item.setAttribute('aria-label', `${item.querySelector('strong').textContent}: ${unlocked ? 'unlocked' : 'locked'}`);
+    });
+  }
+
+  function unlockAchievement(achievement) {
+    const saved = getSavedAchievements();
+    if (!ACHIEVEMENTS.includes(achievement) || saved.includes(achievement)) return;
+    saved.push(achievement);
+    writeStoredValue('ruinsMappingAchievements', JSON.stringify(saved));
+    renderAchievements();
+  }
+
   function resetLevel(levelIndex) {
     currentLevelIndex = levelIndex;
     levelsData[currentLevelIndex].map = currentLevelIndex === 2
@@ -3007,7 +3237,10 @@
     moveCount = 0;
     totalTravelDistance = 0;
     playerScore = 1000;
-    playerHealth = 3;
+    activeDifficultyMode = difficultyMode;
+    maxPlayerHealth = DIFFICULTY_PRESETS[activeDifficultyMode].hearts;
+    playerHealth = maxPlayerHealth;
+    progressSaveTimer = 0;
     finalEscapeActive = false;
     finalEscapeElapsed = 0;
     finalEscapeStats = null;
