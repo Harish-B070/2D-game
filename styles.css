@@ -451,11 +451,59 @@ canvas {
 .setting-item {
   margin-bottom: 22px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  text-align: left;
   font-size: 14px;
 }
-.setting-item input[type="range"] { accent-color: var(--bronze); cursor: pointer; }
+
+.setting-item label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.setting-item output {
+  color: var(--gold-glow);
+  font-variant-numeric: tabular-nums;
+}
+.setting-item input[type="range"] { width: 100%; accent-color: var(--bronze); cursor: pointer; }
+
+.setting-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 10px;
+  padding: 11px 12px;
+  border: 1px solid rgba(185, 154, 100, .28);
+  background: rgba(185, 154, 100, .06);
+  text-align: left;
+  cursor: pointer;
+}
+
+.setting-toggle strong,
+.setting-toggle small {
+  display: block;
+}
+
+.setting-toggle strong {
+  color: var(--cream);
+  font-size: 13px;
+}
+
+.setting-toggle small {
+  margin-top: 4px;
+  color: #b7b49f;
+  font-size: 11px;
+}
+
+.setting-toggle input {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  accent-color: var(--bronze);
+}
 
 .close-btn {
   padding: 9px 24px;

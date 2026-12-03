@@ -108,9 +108,17 @@
       <div id="setting-panel" class="modal-panel hidden">
         <h2>Settings</h2>
         <div class="setting-item">
-          <label for="vol-slider">Audio Volume:</label>
+          <label for="vol-slider">Master Volume <output id="vol-value">80%</output></label>
           <input id="vol-slider" type="range" min="0" max="100" value="80">
         </div>
+        <label class="setting-toggle" for="music-toggle">
+          <span><strong>Background Music</strong><small>Soft ambient temple tones</small></span>
+          <input id="music-toggle" type="checkbox" checked>
+        </label>
+        <label class="setting-toggle" for="sound-toggle">
+          <span><strong>Sound Effects</strong><small>Movement, mapping, and hazards</small></span>
+          <input id="sound-toggle" type="checkbox" checked>
+        </label>
         <button class="close-btn" data-target="setting-panel">Close</button>
       </div>
 

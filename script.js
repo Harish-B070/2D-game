@@ -20,6 +20,18 @@
   let warningTimer = 0;
   let levelComplete = false;
   let audioContext = null;
+  let masterGain = null;
+  let musicGain = null;
+  let effectsGain = null;
+  let audioResumePending = false;
+  let musicEnabled = true;
+  let soundEffectsEnabled = true;
+  let musicTimer = null;
+  let musicNoteIndex = 0;
+  let activeAudioVoices = 0;
+  let lastSoundTimes = Object.create(null);
+  let lastAudioTileRow = 2;
+  let lastAudioTileCol = 2;
 
   let levelTimer = 0;
   let moveCount = 0;
@@ -962,6 +974,9 @@
     if (row >= 0 && row < ROWS && col >= 0 && col < COLS) {
       const tile = levelsData[currentLevelIndex].map[row][col];
       if (tile === 0 || tile === 4) return;
+      if (mappedStatusGrid[row][col] === 0) {
+        playSoundEffect(isRiskyTileType(tile) ? 'danger' : 'mapping');
+      }
       if (tile === 16 && isPressurePuzzleLevel()) {
         pressurePuzzleClueMapped = true;
         mappedStatusGrid[row][col] = 1;
@@ -1028,43 +1043,105 @@
     warningTimer = 2.2;
   }
 
-  function playBombSound() {
-    if (!audioContext || audioContext.state !== 'running') return;
-
-    const now = audioContext.currentTime;
+  function updateAudioLevels() {
     const volume = Number(document.getElementById('vol-slider').value) / 100;
-    const thump = audioContext.createOscillator();
-    const thumpGain = audioContext.createGain();
-    thump.type = 'sine';
-    thump.frequency.setValueAtTime(105, now);
-    thump.frequency.exponentialRampToValueAtTime(28, now + 0.38);
-    thumpGain.gain.setValueAtTime(Math.max(volume * 0.45, 0.0001), now);
-    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
-    thump.connect(thumpGain);
-    thumpGain.connect(audioContext.destination);
-    thump.start(now);
-    thump.stop(now + 0.52);
+    const now = audioContext ? audioContext.currentTime : 0;
+    const ramp = 0.04;
+    document.getElementById('vol-value').value = `${Math.round(volume * 100)}%`;
+    document.getElementById('vol-value').textContent = `${Math.round(volume * 100)}%`;
+    if (!audioContext) return;
 
-    const noiseLength = Math.floor(audioContext.sampleRate * 0.2);
-    const noiseBuffer = audioContext.createBuffer(1, noiseLength, audioContext.sampleRate);
-    const noiseData = noiseBuffer.getChannelData(0);
-    for (let index = 0; index < noiseLength; index++) {
-      noiseData[index] = (Math.random() * 2 - 1) * (1 - index / noiseLength);
+    masterGain.gain.setTargetAtTime(volume * 0.55, now, ramp);
+    musicGain.gain.setTargetAtTime(musicEnabled && volume > 0 ? 0.18 : 0, now, ramp);
+    effectsGain.gain.setTargetAtTime(soundEffectsEnabled && volume > 0 ? 0.38 : 0, now, ramp);
+    if (volume === 0) stopMusicLoop();
+    else if (musicEnabled && audioContext.state === 'running') startMusicLoop();
+  }
+
+  function scheduleTone(frequency, endFrequency, duration, volume, waveform, output, delay) {
+    if (!audioContext || audioContext.state !== 'running' || !output || activeAudioVoices >= 5) return;
+
+    const startAt = audioContext.currentTime + (delay || 0);
+    const oscillator = audioContext.createOscillator();
+    const envelope = audioContext.createGain();
+    oscillator.type = waveform;
+    oscillator.frequency.setValueAtTime(frequency, startAt);
+    if (endFrequency > 0 && endFrequency !== frequency) {
+      oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startAt + duration);
     }
-    const noise = audioContext.createBufferSource();
-    const filter = audioContext.createBiquadFilter();
-    const noiseGain = audioContext.createGain();
-    noise.buffer = noiseBuffer;
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1100, now);
-    filter.frequency.exponentialRampToValueAtTime(140, now + 0.18);
-    noiseGain.gain.setValueAtTime(Math.max(volume * 0.3, 0.0001), now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
-    noise.connect(filter);
-    filter.connect(noiseGain);
-    noiseGain.connect(audioContext.destination);
-    noise.start(now);
-    noise.stop(now + 0.21);
+    envelope.gain.setValueAtTime(0.0001, startAt);
+    envelope.gain.linearRampToValueAtTime(volume, startAt + Math.min(0.015, duration / 4));
+    envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    oscillator.connect(envelope);
+    envelope.connect(output);
+    activeAudioVoices++;
+    oscillator.onended = () => { activeAudioVoices = Math.max(0, activeAudioVoices - 1); };
+    oscillator.start(startAt);
+    oscillator.stop(startAt + duration + 0.01);
+  }
+
+  const soundProfiles = {
+    button: { cooldown: 0.06, notes: [[620, 480, 0.055, 0.2, 'sine', 0]] },
+    walk: { cooldown: 0.26, notes: [[125, 82, 0.065, 0.24, 'triangle', 0]] },
+    mapping: { cooldown: 0.18, notes: [[520, 730, 0.16, 0.22, 'sine', 0]] },
+    safe: { cooldown: 0.65, notes: [[440, 590, 0.18, 0.2, 'sine', 0]] },
+    danger: { cooldown: 0.45, notes: [[310, 205, 0.2, 0.24, 'triangle', 0]] },
+    trap: { cooldown: 0.5, notes: [[170, 58, 0.34, 0.34, 'sine', 0], [115, 72, 0.2, 0.18, 'triangle', 0.045]] },
+    collapse: { cooldown: 0.35, notes: [[105, 42, 0.4, 0.3, 'sine', 0]] },
+    hazardWarning: { cooldown: 0.8, notes: [[540, 420, 0.13, 0.18, 'sine', 0]] },
+    complete: { cooldown: 0.5, notes: [[392, 392, 0.24, 0.19, 'sine', 0], [523, 523, 0.24, 0.2, 'sine', 0.14], [659, 659, 0.3, 0.22, 'sine', 0.28]] },
+    victory: { cooldown: 1.2, notes: [[523, 523, 0.24, 0.2, 'sine', 0], [659, 659, 0.24, 0.22, 'sine', 0.14], [784, 784, 0.28, 0.24, 'sine', 0.28], [988, 988, 0.42, 0.26, 'sine', 0.42]] },
+    gameOver: { cooldown: 1, notes: [[330, 330, 0.22, 0.22, 'triangle', 0], [247, 247, 0.25, 0.2, 'triangle', 0.18], [165, 165, 0.42, 0.18, 'triangle', 0.38]] }
+  };
+
+  function playSoundEffect(name) {
+    if (!soundEffectsEnabled || !audioContext || !effectsGain || audioContext.state !== 'running') return;
+    const profile = soundProfiles[name];
+    if (!profile) return;
+    const now = audioContext.currentTime;
+    const lastPlayed = lastSoundTimes[name] === undefined ? -Infinity : lastSoundTimes[name];
+    if (now - lastPlayed < profile.cooldown) return;
+    lastSoundTimes[name] = now;
+    profile.notes.forEach(([frequency, endFrequency, duration, volume, waveform, delay]) => {
+      scheduleTone(frequency, endFrequency, duration, volume, waveform, effectsGain, delay);
+    });
+  }
+
+  const ambientNotes = [220, 261.63, 329.63, 293.66, 196, 220, 261.63, 164.81];
+
+  function stopMusicLoop() {
+    if (musicTimer !== null) {
+      window.clearTimeout(musicTimer);
+      musicTimer = null;
+    }
+  }
+
+  function startMusicLoop() {
+    if (!musicEnabled || !audioContext || audioContext.state !== 'running' ||
+        Number(document.getElementById('vol-slider').value) === 0 || musicTimer !== null) return;
+
+    const frequency = ambientNotes[musicNoteIndex];
+    musicNoteIndex = (musicNoteIndex + 1) % ambientNotes.length;
+    scheduleTone(frequency, frequency * 0.995, 1.15, 0.42, 'sine', musicGain, 0);
+    musicTimer = window.setTimeout(() => {
+      musicTimer = null;
+      startMusicLoop();
+    }, 1750);
+  }
+
+  function setMusicEnabled(enabled) {
+    musicEnabled = enabled;
+    if (enabled) initializeAudio();
+    else {
+      stopMusicLoop();
+      updateAudioLevels();
+    }
+  }
+
+  function setSoundEffectsEnabled(enabled) {
+    soundEffectsEnabled = enabled;
+    if (enabled) initializeAudio();
+    else updateAudioLevels();
   }
 
   function updateCollapsingTiles(dt) {
@@ -1096,7 +1173,7 @@
         collapseEffects.push({ row, col, timer: 0.8 });
         spawnParticleBurst(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#c1a17f', 14, 58);
         screenShake = 12;
-        playBombSound();
+        playSoundEffect('collapse');
         triggerWarning("FLOOR COLLAPSED!");
         if (pRow === row && pCol === col) {
           playerHealth = Math.max(0, playerHealth - 1);
@@ -1142,6 +1219,7 @@
       mappingAnimations[pRow][pCol] = 1.0;
       trapAnimationGrid[pRow][pCol] = 0.65;
       spawnParticleBurst(player.x, player.y, '#ff805d', 12, 54);
+      playSoundEffect('trap');
       screenShake = 15;
       playerHealth = Math.max(0, playerHealth - 1);
       playerScore = Math.max(0, playerScore - 150);
@@ -1178,7 +1256,7 @@
     screenShake = 12;
     playerHealth = Math.max(0, playerHealth - 1);
     playerScore = Math.max(0, playerScore - 180);
-    playBombSound();
+    playSoundEffect('trap');
     triggerWarning("BOMB TRAP TRIGGERED! HEALTH -1");
     if (playerHealth === 0) showGameOver();
   }
@@ -1255,6 +1333,7 @@
       }
       if (hazard.secondsUntilMove <= MOVING_HAZARD_WARNING_SECONDS && !hazard.warningShown) {
         hazard.warningShown = true;
+        playSoundEffect('hazardWarning');
         triggerWarning("PATROL WARNING: HAZARD MOVES TO THE HIGHLIGHTED TILE");
       }
     });
@@ -1277,11 +1356,13 @@
     screenShake = 9;
     playerHealth = Math.max(0, playerHealth - 1);
     playerScore = Math.max(0, playerScore - 120);
+    playSoundEffect('trap');
     triggerWarning("MOVING HAZARD HIT! MOVE TO A CLEAR TILE");
     if (playerHealth === 0) showGameOver();
   }
 
   function showGameOver() {
+    playSoundEffect('gameOver');
     levelComplete = true;
     isPaused = true;
     finalEscapeActive = false;
@@ -1376,6 +1457,7 @@
 
   function showFinalVictory() {
     if (!finalEscapeStats) return;
+    playSoundEffect('victory');
     document.getElementById('complete-step').textContent = "FINAL ESCAPE COMPLETE";
     completeTitle.textContent = "THE FINAL ESCAPE";
     completeCopy.textContent = "Congratulations, explorer! You escaped the ancient temple and completed the expedition.";
@@ -1508,15 +1590,16 @@
       finalEscapeActive = true;
       finalEscapeElapsed = 0;
       triggerVictoryEffect();
+      playSoundEffect('complete');
       levelComplete = true;
       isPaused = true;
       screenShake = 0;
       document.getElementById('final-victory-summary').classList.add('hidden');
-      playBombSound();
       return;
     }
     levelComplete = true;
     isPaused = true;
+    playSoundEffect('complete');
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
     completeTitle.textContent = levelsData[currentLevelIndex].name;
     completeCopy.textContent = currentLevelIndex === 0
@@ -1573,8 +1656,17 @@
       const distanceMoved = Math.hypot(player.x - prevX, player.y - prevY);
       player.isMoving = distanceMoved > 0;
       if (distanceMoved > 0) {
+        playSoundEffect('walk');
         moveCount++;
         totalTravelDistance += distanceMoved;
+        const audioRow = Math.floor(player.y / TILE_SIZE);
+        const audioCol = Math.floor(player.x / TILE_SIZE);
+        if (audioRow !== lastAudioTileRow || audioCol !== lastAudioTileCol) {
+          lastAudioTileRow = audioRow;
+          lastAudioTileCol = audioCol;
+          const enteredTile = levelsData[currentLevelIndex].map[audioRow][audioCol];
+          if (enteredTile === 1 || enteredTile === 2) playSoundEffect('safe');
+        }
       }
     }
 
@@ -2506,9 +2598,43 @@
 
   function initializeAudio() {
     const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextConstructor) return;
-    if (!audioContext) audioContext = new AudioContextConstructor();
-    if (audioContext.state === 'suspended') audioContext.resume();
+    if (!AudioContextConstructor || (!musicEnabled && !soundEffectsEnabled) ||
+        Number(document.getElementById('vol-slider').value) === 0) return;
+    if (!audioContext) {
+      try {
+        audioContext = new AudioContextConstructor();
+        masterGain = audioContext.createGain();
+        musicGain = audioContext.createGain();
+        effectsGain = audioContext.createGain();
+        musicGain.connect(masterGain);
+        effectsGain.connect(masterGain);
+        masterGain.connect(audioContext.destination);
+      } catch (error) {
+        audioContext = null;
+        masterGain = null;
+        musicGain = null;
+        effectsGain = null;
+        console.warn('Web Audio could not be initialized; continuing without sound.', error);
+        return;
+      }
+    }
+
+    updateAudioLevels();
+    if (audioContext.state !== 'running' && !audioResumePending) {
+      audioResumePending = true;
+      audioContext.resume()
+        .then(() => {
+          audioResumePending = false;
+          updateAudioLevels();
+          if (musicEnabled) startMusicLoop();
+        })
+        .catch(error => {
+          audioResumePending = false;
+          console.warn('Web Audio resume was blocked; the game remains playable without sound.', error);
+        });
+    } else if (musicEnabled) {
+      startMusicLoop();
+    }
   }
 
   function updateLevelUnlockUI() {
@@ -2597,6 +2723,8 @@
     player.dx = 0;
     player.dy = 0;
     player.isMoving = false;
+    lastAudioTileRow = Math.floor(player.y / TILE_SIZE);
+    lastAudioTileCol = Math.floor(player.x / TILE_SIZE);
     player.visionRadius = levelIndex === 5 || levelIndex === HAZARD_STORM_LEVEL_INDEX
       ? DARK_RUINS_VISION_RADIUS
       : DEFAULT_VISION_RADIUS;
@@ -2802,6 +2930,23 @@
   instructionBtn.addEventListener('click', () => { instructionPanel.classList.remove('hidden'); });
   settingBtn.addEventListener('click', () => { settingPanel.classList.remove('hidden'); });
   creditsBtn.addEventListener('click', () => { creditsPanel.classList.remove('hidden'); });
+
+  document.getElementById('vol-slider').addEventListener('input', () => {
+    initializeAudio();
+    updateAudioLevels();
+  });
+  document.getElementById('music-toggle').addEventListener('change', event => {
+    setMusicEnabled(event.currentTarget.checked);
+  });
+  document.getElementById('sound-toggle').addEventListener('change', event => {
+    setSoundEffectsEnabled(event.currentTarget.checked);
+  });
+  document.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    if (!event.target.closest('button:not(:disabled)')) return;
+    initializeAudio();
+    playSoundEffect('button');
+  });
 
   tutorialBackBtn.addEventListener('click', () => {
     if (tutorialIndex > 0) {
