@@ -113,7 +113,7 @@
   let totalTravelDistance = 0;
   let playerScore = 1000;
   let expeditionScore = 0;
-  let playerHealth = 3;
+  let playerHealth = DIFFICULTY_PRESETS[difficultyMode].hearts;
   let maxPlayerHealth = DIFFICULTY_PRESETS[difficultyMode].hearts;
   let activeDifficultyMode = difficultyMode;
   let progressSaveTimer = 0;
@@ -690,16 +690,16 @@
   ];
 
   let currentLevelIndex = 0;
-  let level2Unlocked = localStorage.getItem('ruinsMappingLevel2Unlocked') === 'true';
-  let level3Unlocked = localStorage.getItem('ruinsMappingLevel3Unlocked') === 'true';
-  let level4Unlocked = localStorage.getItem('ruinsMappingLevel4Unlocked') === 'true';
-  let level5Unlocked = localStorage.getItem('ruinsMappingLevel5Unlocked') === 'true';
-  let level6Unlocked = localStorage.getItem('ruinsMappingLevel6Unlocked') === 'true';
-  let level7Unlocked = localStorage.getItem('ruinsMappingLevel7Unlocked') === 'true';
-  let level8Unlocked = localStorage.getItem('ruinsMappingLevel8Unlocked') === 'true';
-  let level9Unlocked = localStorage.getItem('ruinsMappingLevel9Unlocked') === 'true';
-  let finalRewardsUnlocked = localStorage.getItem('ruinsMappingFinalRewardsUnlocked') === 'true';
-  let level10Unlocked = localStorage.getItem('ruinsMappingLevel10Unlocked') === 'true' || finalRewardsUnlocked;
+  let level2Unlocked = readStoredBoolean('ruinsMappingLevel2Unlocked', false);
+  let level3Unlocked = readStoredBoolean('ruinsMappingLevel3Unlocked', false);
+  let level4Unlocked = readStoredBoolean('ruinsMappingLevel4Unlocked', false);
+  let level5Unlocked = readStoredBoolean('ruinsMappingLevel5Unlocked', false);
+  let level6Unlocked = readStoredBoolean('ruinsMappingLevel6Unlocked', false);
+  let level7Unlocked = readStoredBoolean('ruinsMappingLevel7Unlocked', false);
+  let level8Unlocked = readStoredBoolean('ruinsMappingLevel8Unlocked', false);
+  let level9Unlocked = readStoredBoolean('ruinsMappingLevel9Unlocked', false);
+  let finalRewardsUnlocked = readStoredBoolean('ruinsMappingFinalRewardsUnlocked', false);
+  let level10Unlocked = readStoredBoolean('ruinsMappingLevel10Unlocked', false) || finalRewardsUnlocked;
   let exploredGrid = [];
   let mappedStatusGrid = [];
   let mappingAnimations = [];
@@ -1254,6 +1254,33 @@
     else updateAudioLevels();
   }
 
+  function updateTouchControls() {
+    touchControlsToggle.checked = touchControlsEnabled;
+    document.body.classList.toggle('touch-controls-enabled', touchControlsEnabled);
+    const controlsVisible = touchControlsEnabled && gameStarted && !isPaused &&
+      !levelComplete && tutorialPanel.classList.contains('hidden');
+    touchControls.classList.toggle('hidden', !controlsVisible);
+  }
+
+  function updateDifficultyMenuLabel() {
+    if (menuSubtitle) {
+      menuSubtitle.textContent =
+        `LEVEL 1 · THE BROKEN FLOOR · ${DIFFICULTY_PRESETS[difficultyMode].label}`;
+    }
+  }
+
+  function applySettingsToUI() {
+    musicVolumeControl.value = String(musicVolume);
+    effectsVolumeControl.value = String(effectsVolume);
+    musicToggle.checked = musicEnabled;
+    soundToggle.checked = soundEffectsEnabled;
+    difficultySelect.value = difficultyMode;
+    touchControlsToggle.checked = touchControlsEnabled;
+    updateTouchControls();
+    updateDifficultyMenuLabel();
+    updateAudioLevels();
+  }
+
   function updateCollapsingTiles(dt) {
     const pCol = Math.floor(player.x / TILE_SIZE);
     const pRow = Math.floor(player.y / TILE_SIZE);
@@ -1475,7 +1502,10 @@
     playSoundEffect('gameOver');
     levelComplete = true;
     isPaused = true;
+    updateTouchControls();
     finalEscapeActive = false;
+    removeStoredValue(PROGRESS_STORAGE_KEY);
+    refreshContinueButton();
     document.getElementById('completion-score-summary').classList.add('hidden');
     document.getElementById('final-victory-summary').classList.add('hidden');
     document.getElementById('complete-step').textContent = "EXPEDITION OVER";
@@ -1552,11 +1582,12 @@
     level9Unlocked = true;
     level10Unlocked = true;
     for (let level = 2; level <= 10; level++) {
-      localStorage.setItem(`ruinsMappingLevel${level}Unlocked`, 'true');
+      writeStoredValue(`ruinsMappingLevel${level}Unlocked`, 'true');
     }
-    localStorage.setItem('ruinsMappingFinalRewardsUnlocked', 'true');
-    localStorage.setItem('ruinsMappingRewardEternalCartographer', 'true');
-    localStorage.setItem('ruinsMappingRewardTempleCrown', 'true');
+    writeStoredValue('ruinsMappingFinalRewardsUnlocked', 'true');
+    writeStoredValue('ruinsMappingRewardEternalCartographer', 'true');
+    writeStoredValue('ruinsMappingRewardTempleCrown', 'true');
+    unlockAchievement('temple-escaped');
     updateLevelUnlockUI();
   }
 
@@ -1639,55 +1670,63 @@
     expeditionScore += playerScore;
     const record = saveLevelRecord(currentLevelIndex, result);
     renderCompletionSummary(result, record);
+    unlockAchievement('first-escape');
+    if (stats.totalWalkable > 0 && stats.exploredWalkable === stats.totalWalkable) {
+      unlockAchievement('cartographer');
+    }
+    if (playerHealth === maxPlayerHealth) unlockAchievement('steady-hand');
+    if (result.optionalRewardFound) unlockAchievement('lantern-bearer');
+    removeStoredValue(PROGRESS_STORAGE_KEY);
+    refreshContinueButton();
     if (currentLevelIndex === 0 && !level2Unlocked) {
       level2Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel2Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel2Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 1 && !level3Unlocked) {
       level3Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel3Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel3Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 2 && !level4Unlocked) {
       level4Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel4Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel4Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 3 && !level5Unlocked) {
       level5Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel5Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel5Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 4 && !level6Unlocked) {
       level6Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel6Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel6Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 5 && !level7Unlocked) {
       level7Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel7Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel7Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === 6 && !level8Unlocked) {
       level8Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel8Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel8Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === COLLAPSE_LEVEL_INDEX && !level9Unlocked) {
       level9Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel9Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel9Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === HAZARD_STORM_LEVEL_INDEX && !level10Unlocked) {
       level10Unlocked = true;
-      localStorage.setItem('ruinsMappingLevel10Unlocked', 'true');
+      writeStoredValue('ruinsMappingLevel10Unlocked', 'true');
       updateLevelUnlockUI();
     }
     if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) {
       unlockFinalRewards();
-      const bestStars = Math.max(Number(localStorage.getItem('ruinsMappingFinalStars')) || 0, result.stars);
-      localStorage.setItem('ruinsMappingFinalStars', String(bestStars));
+      const bestStars = Math.max(Number(readStoredValue('ruinsMappingFinalStars')) || 0, result.stars);
+      writeStoredValue('ruinsMappingFinalStars', String(bestStars));
       finalEscapeStats = {
         totalScore: expeditionScore,
         completionTime: formatCompletionTime(levelTimer),
@@ -1701,12 +1740,14 @@
       playSoundEffect('complete');
       levelComplete = true;
       isPaused = true;
+      updateTouchControls();
       screenShake = 0;
       document.getElementById('final-victory-summary').classList.add('hidden');
       return;
     }
     levelComplete = true;
     isPaused = true;
+    updateTouchControls();
     playSoundEffect('complete');
     document.getElementById('complete-step').textContent = "EXPEDITION COMPLETE";
     completeTitle.textContent = levelsData[currentLevelIndex].name;
@@ -1748,6 +1789,11 @@
     pressureDoorOpening = Math.max(0, pressureDoorOpening - dt);
     pressureHazardAnimation = Math.max(0, pressureHazardAnimation - dt);
     levelTimer += dt;
+    progressSaveTimer += dt;
+    if (progressSaveTimer >= 3) {
+      saveProgress();
+      progressSaveTimer = 0;
+    }
 
     player.dx = 0; player.dy = 0; player.isMoving = false;
     let moved = false;
@@ -1868,6 +1914,8 @@
       : 0;
     return {
       percent,
+      exploredWalkable,
+      totalWalkable,
       safeMappingPercent,
       mappedSafeTiles,
       totalSafeTiles,
@@ -2087,7 +2135,7 @@
     const secs = String(Math.floor(levelTimer % 60)).padStart(2, '0');
 
     document.getElementById('hud-level').textContent = levelsData[currentLevelIndex].name;
-    document.getElementById('hud-difficulty').textContent = DIFFICULTY_PRESETS[difficultyMode].label;
+    document.getElementById('hud-difficulty').textContent = DIFFICULTY_PRESETS[activeDifficultyMode].label;
     document.getElementById('hud-timer').textContent = `${mins}:${secs}`;
     document.getElementById('hud-moves').textContent = moveCount;
     document.getElementById('hud-score').textContent = playerScore;
@@ -2866,15 +2914,29 @@
   const startMenu = document.getElementById('start-menu');
   const pauseMenu = document.getElementById('pause-menu');
   const playBtn = document.getElementById('play-btn');
+  const continueBtn = document.getElementById('continue-btn');
   const pauseBtn = document.getElementById('pause-btn');
   const resumeBtn = document.getElementById('resume-btn');
+  const pauseSaveBtn = document.getElementById('pause-save-btn');
+  const pauseRestartBtn = document.getElementById('pause-restart-btn');
+  const pauseSettingsBtn = document.getElementById('pause-settings-btn');
   const instructionBtn = document.getElementById('instruction-btn');
   const settingBtn = document.getElementById('setting-btn');
+  const achievementsBtn = document.getElementById('achievements-btn');
   const creditsBtn = document.getElementById('credits-btn');
 
   const instructionPanel = document.getElementById('instruction-panel');
   const settingPanel = document.getElementById('setting-panel');
+  const achievementsPanel = document.getElementById('achievements-panel');
   const creditsPanel = document.getElementById('credits-panel');
+  const musicVolumeControl = document.getElementById('music-volume');
+  const effectsVolumeControl = document.getElementById('effects-volume');
+  const musicToggle = document.getElementById('music-toggle');
+  const soundToggle = document.getElementById('sound-toggle');
+  const difficultySelect = document.getElementById('difficulty-select');
+  const touchControlsToggle = document.getElementById('touch-controls-toggle');
+  const touchControls = document.getElementById('touch-controls');
+  const pauseSaveStatus = document.getElementById('pause-save-status');
   const tutorialPanel = document.getElementById('tutorial-panel');
   const tutorialStepLabel = document.getElementById('tutorial-step');
   const tutorialTitle = document.getElementById('tutorial-title');
@@ -2904,6 +2966,7 @@
   const level9Btn = document.getElementById('level9-btn');
   const level10Btn = document.getElementById('level10-btn');
   const stormWarningEl = document.getElementById('hud-storm-warning');
+  const menuSubtitle = document.querySelector('.game-subtitle');
   const closeBtns = document.querySelectorAll('.close-btn[data-target]');
   let tutorialIndex = 0;
 
@@ -2969,6 +3032,9 @@
     level10Btn.textContent = level10Unlocked ? "Level 10 · The Final Escape" : "Level 10 · Locked";
   }
   updateLevelUnlockUI();
+  applySettingsToUI();
+  refreshContinueButton();
+  renderAchievements();
 
   function clearPressedKeys() {
     Object.keys(keys).forEach(key => { keys[key] = false; });
@@ -3012,7 +3078,7 @@
         !Array.isArray(snapshot.collapseTimersGrid) ||
         snapshot.collapseTimersGrid.length !== ROWS ||
         !snapshot.collapseTimersGrid.every(row => Array.isArray(row) && row.length === COLS &&
-          row.every(value => Number.isFinite(value) && value >= 0)) ||
+          row.every(Number.isFinite)) ||
         !Array.isArray(snapshot.pressurePlatesMapped) || snapshot.pressurePlatesMapped.length !== 2 ||
         !snapshot.pressurePlatesMapped.every(value => typeof value === 'boolean') ||
         !Array.isArray(snapshot.pressurePlatesActivated) || snapshot.pressurePlatesActivated.length !== 2 ||
@@ -3150,6 +3216,7 @@
     levelComplete = false;
     gameStarted = true;
     isPaused = false;
+    updateTouchControls();
     startMenu.classList.add('hidden');
     startMenu.style.opacity = '0';
     pauseMenu.classList.add('hidden');
@@ -3169,9 +3236,11 @@
     if (!stored) return [];
     try {
       const saved = JSON.parse(stored);
-      return Array.isArray(saved) ? saved.filter(id => ACHIEVEMENTS.includes(id)) : [];
+      if (!Array.isArray(saved)) throw new Error('Saved achievements are not a list.');
+      return saved.filter(id => ACHIEVEMENTS.includes(id));
     } catch (error) {
       console.warn('Saved achievements could not be read; starting a new achievement list.', error);
+      removeStoredValue('ruinsMappingAchievements');
       return [];
     }
   }
@@ -3233,6 +3302,7 @@
     gameStarted = false;
     isPaused = false;
     levelComplete = false;
+    updateTouchControls();
     levelTimer = 0;
     moveCount = 0;
     totalTravelDistance = 0;
@@ -3271,6 +3341,7 @@
     pauseMenu.classList.add('hidden');
     instructionPanel.classList.add('hidden');
     settingPanel.classList.add('hidden');
+    achievementsPanel.classList.add('hidden');
     creditsPanel.classList.add('hidden');
     continueLevel2Btn.classList.add('hidden');
     continueLevel3Btn.classList.add('hidden');
@@ -3382,11 +3453,16 @@
   function dismissTutorial() {
     tutorialPanel.classList.add('hidden');
     isPaused = false;
+    updateTouchControls();
     clearPressedKeys();
   }
 
   function startGame(withMenuTransition, levelIndex) {
-    if (withMenuTransition) expeditionScore = 0;
+    if (withMenuTransition) {
+      expeditionScore = 0;
+      removeStoredValue(PROGRESS_STORAGE_KEY);
+      refreshContinueButton();
+    }
     resetLevel(levelIndex);
     initializeAudio();
     startMenu.style.opacity = withMenuTransition ? '0' : '1';
@@ -3407,14 +3483,22 @@
   }
 
   function returnToMenu() {
+    if (gameStarted && !levelComplete) saveProgress();
+    else removeStoredValue(PROGRESS_STORAGE_KEY);
     resetLevel(0);
     sceneTransitionTimer = 0.45;
     startMenu.style.opacity = '1';
     startMenu.classList.remove('hidden');
     updateLevelUnlockUI();
+    refreshContinueButton();
   }
 
   playBtn.addEventListener('click', () => { startGame(true, 0); });
+  continueBtn.addEventListener('click', () => {
+    const snapshot = readProgressSnapshot();
+    if (snapshot) restoreProgress(snapshot);
+    else refreshContinueButton();
+  });
   level2Btn.addEventListener('click', () => {
     if (level2Unlocked) startGame(true, 1);
   });
@@ -3455,26 +3539,95 @@
   pauseBtn.addEventListener('click', () => {
     isPaused = true;
     clearPressedKeys();
+    updateTouchControls();
+    saveProgress();
+    pauseSaveStatus.textContent = '';
     pauseMenu.classList.remove('hidden');
   });
   resumeBtn.addEventListener('click', () => {
     isPaused = false;
+    updateTouchControls();
     clearPressedKeys();
     pauseMenu.classList.add('hidden');
   });
   instructionBtn.addEventListener('click', () => { instructionPanel.classList.remove('hidden'); });
   settingBtn.addEventListener('click', () => { settingPanel.classList.remove('hidden'); });
+  achievementsBtn.addEventListener('click', () => {
+    renderAchievements();
+    achievementsPanel.classList.remove('hidden');
+  });
   creditsBtn.addEventListener('click', () => { creditsPanel.classList.remove('hidden'); });
 
-  document.getElementById('vol-slider').addEventListener('input', () => {
-    initializeAudio();
+  musicVolumeControl.addEventListener('input', () => {
+    musicVolume = Number(musicVolumeControl.value);
+    writeStoredValue('ruinsMappingMusicVolume', String(musicVolume));
     updateAudioLevels();
+    if (musicVolume > 0 && musicEnabled) initializeAudio();
   });
-  document.getElementById('music-toggle').addEventListener('change', event => {
+  effectsVolumeControl.addEventListener('input', () => {
+    effectsVolume = Number(effectsVolumeControl.value);
+    writeStoredValue('ruinsMappingEffectsVolume', String(effectsVolume));
+    updateAudioLevels();
+    if (effectsVolume > 0 && soundEffectsEnabled) initializeAudio();
+  });
+  musicToggle.addEventListener('change', event => {
     setMusicEnabled(event.currentTarget.checked);
   });
-  document.getElementById('sound-toggle').addEventListener('change', event => {
+  soundToggle.addEventListener('change', event => {
     setSoundEffectsEnabled(event.currentTarget.checked);
+  });
+  difficultySelect.addEventListener('change', () => {
+    if (!Object.prototype.hasOwnProperty.call(DIFFICULTY_PRESETS, difficultySelect.value)) return;
+    difficultyMode = difficultySelect.value;
+    writeStoredValue('ruinsMappingDifficulty', difficultyMode);
+    updateDifficultyMenuLabel();
+  });
+  touchControlsToggle.addEventListener('change', () => {
+    touchControlsEnabled = touchControlsToggle.checked;
+    writeStoredValue('ruinsMappingTouchControls', String(touchControlsEnabled));
+    updateTouchControls();
+  });
+  pauseSaveBtn.addEventListener('click', () => {
+    pauseSaveStatus.textContent = saveProgress()
+      ? 'Progress saved. Choose Continue Game from the main menu to resume.'
+      : 'Unable to save progress in this browser.';
+  });
+  pauseRestartBtn.addEventListener('click', () => {
+    removeStoredValue(PROGRESS_STORAGE_KEY);
+    refreshContinueButton();
+    startGame(false, currentLevelIndex);
+  });
+  pauseSettingsBtn.addEventListener('click', () => {
+    settingPanel.classList.remove('hidden');
+  });
+
+  touchControls.querySelectorAll('.touch-key').forEach(button => {
+    const key = button.dataset.key;
+    const releaseKey = () => { keys[key] = false; };
+    button.addEventListener('pointerdown', event => {
+      event.preventDefault();
+      keys[key] = true;
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener('pointerup', releaseKey);
+    button.addEventListener('pointercancel', releaseKey);
+    button.addEventListener('lostpointercapture', releaseKey);
+  });
+  document.getElementById('touch-scan-btn').addEventListener('click', () => {
+    if (gameStarted && !isPaused) triggerTileMapping();
+  });
+  document.getElementById('touch-use-btn').addEventListener('click', () => {
+    if (gameStarted && !isPaused) interactWithPressureSwitch();
+  });
+  document.getElementById('touch-pause-btn').addEventListener('click', () => {
+    if (gameStarted && !isPaused) pauseBtn.click();
+  });
+  window.addEventListener('blur', clearPressedKeys);
+  window.addEventListener('pagehide', () => {
+    if (gameStarted && !levelComplete) saveProgress();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && gameStarted && !levelComplete) saveProgress();
   });
   document.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
@@ -3499,9 +3652,14 @@
   });
   tutorialSkipBtn.addEventListener('click', dismissTutorial);
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !tutorialPanel.classList.contains('hidden')) {
-      dismissTutorial();
-    }
+    if (event.key !== 'Escape') return;
+    if (!tutorialPanel.classList.contains('hidden')) dismissTutorial();
+    else if (!settingPanel.classList.contains('hidden')) settingPanel.classList.add('hidden');
+    else if (!achievementsPanel.classList.contains('hidden')) achievementsPanel.classList.add('hidden');
+    else if (!instructionPanel.classList.contains('hidden')) instructionPanel.classList.add('hidden');
+    else if (!creditsPanel.classList.contains('hidden')) creditsPanel.classList.add('hidden');
+    else if (!pauseMenu.classList.contains('hidden')) resumeBtn.click();
+    else if (gameStarted && !isPaused) pauseBtn.click();
   });
 
   closeBtns.forEach(btn => {
