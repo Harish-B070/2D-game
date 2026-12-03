@@ -1052,13 +1052,13 @@
     if (!audioContext) return;
 
     masterGain.gain.setTargetAtTime(volume * 0.55, now, ramp);
-    musicGain.gain.setTargetAtTime(musicEnabled && volume > 0 ? 0.18 : 0, now, ramp);
+    musicGain.gain.setTargetAtTime(musicEnabled && volume > 0 ? 0.2 : 0, now, ramp);
     effectsGain.gain.setTargetAtTime(soundEffectsEnabled && volume > 0 ? 0.38 : 0, now, ramp);
     if (volume === 0) stopMusicLoop();
     else if (musicEnabled && audioContext.state === 'running') startMusicLoop();
   }
 
-  function scheduleTone(frequency, endFrequency, duration, volume, waveform, output, delay) {
+  function scheduleTone(frequency, endFrequency, duration, volume, waveform, output, delay, attackTime, releaseTime) {
     if (!audioContext || audioContext.state !== 'running' || !output || activeAudioVoices >= 5) return;
 
     const startAt = audioContext.currentTime + (delay || 0);
@@ -1070,8 +1070,15 @@
       oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startAt + duration);
     }
     envelope.gain.setValueAtTime(0.0001, startAt);
-    envelope.gain.linearRampToValueAtTime(volume, startAt + Math.min(0.015, duration / 4));
-    envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    const attack = Math.min(attackTime || 0.015, duration / 4);
+    envelope.gain.linearRampToValueAtTime(volume, startAt + attack);
+    if (releaseTime) {
+      const release = Math.min(releaseTime, duration - attack);
+      envelope.gain.setValueAtTime(volume, startAt + duration - release);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    } else {
+      envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    }
     oscillator.connect(envelope);
     envelope.connect(output);
     activeAudioVoices++;
@@ -1107,7 +1114,18 @@
     });
   }
 
-  const ambientNotes = [220, 261.63, 329.63, 293.66, 196, 220, 261.63, 164.81];
+  const ambientMelody = [
+    523.25, 659.25, 783.99, 659.25,
+    587.33, 783.99, 880, 783.99,
+    659.25, 783.99, 1046.5, 880,
+    783.99, 659.25, 587.33, 523.25
+  ];
+  const ambientChords = [
+    [130.81, 164.81],
+    [98, 123.47],
+    [110, 130.81],
+    [87.31, 110]
+  ];
 
   function stopMusicLoop() {
     if (musicTimer !== null) {
@@ -1120,13 +1138,19 @@
     if (!musicEnabled || !audioContext || audioContext.state !== 'running' ||
         Number(document.getElementById('vol-slider').value) === 0 || musicTimer !== null) return;
 
-    const frequency = ambientNotes[musicNoteIndex];
-    musicNoteIndex = (musicNoteIndex + 1) % ambientNotes.length;
-    scheduleTone(frequency, frequency * 0.995, 1.15, 0.42, 'sine', musicGain, 0);
+    const step = musicNoteIndex;
+    const frequency = ambientMelody[step];
+    scheduleTone(frequency, frequency * 1.004, 0.46, 0.41, 'triangle', musicGain, 0, 0.02, 0.2);
+    if (step % 4 === 0) {
+      const [bass, harmony] = ambientChords[Math.floor(step / 4) % ambientChords.length];
+      scheduleTone(bass, bass, 2.45, 0.15, 'sine', musicGain, 0, 0.28, 0.68);
+      scheduleTone(harmony, harmony, 2.45, 0.11, 'sine', musicGain, 0, 0.34, 0.72);
+    }
+    musicNoteIndex = (musicNoteIndex + 1) % ambientMelody.length;
     musicTimer = window.setTimeout(() => {
       musicTimer = null;
       startMusicLoop();
-    }, 1750);
+    }, 620);
   }
 
   function setMusicEnabled(enabled) {
