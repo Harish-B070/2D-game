@@ -37,6 +37,7 @@
   let moveCount = 0;
   let totalTravelDistance = 0;
   let playerScore = 1000;
+  let expeditionScore = 0;
   let playerHealth = 3;
   let finalEscapeActive = false;
   let finalEscapeElapsed = 0;
@@ -1115,16 +1116,16 @@
   }
 
   const ambientMelody = [
-    523.25, 659.25, 783.99, 659.25,
-    587.33, 783.99, 880, 783.99,
-    659.25, 783.99, 1046.5, 880,
-    783.99, 659.25, 587.33, 523.25
+    440, 523.25, 659.25, 587.33,
+    392, 440, 523.25, 493.88,
+    349.23, 440, 523.25, 440,
+    329.63, 415.3, 493.88, 659.25
   ];
   const ambientChords = [
-    [130.81, 164.81],
-    [98, 123.47],
     [110, 130.81],
-    [87.31, 110]
+    [87.31, 110],
+    [130.81, 164.81],
+    [82.41, 103.83]
   ];
 
   function stopMusicLoop() {
@@ -1390,6 +1391,7 @@
     levelComplete = true;
     isPaused = true;
     finalEscapeActive = false;
+    document.getElementById('completion-score-summary').classList.add('hidden');
     document.getElementById('final-victory-summary').classList.add('hidden');
     document.getElementById('complete-step').textContent = "EXPEDITION OVER";
     completeTitle.textContent = "Expedition Over";
@@ -1445,12 +1447,6 @@
     const shortestDistance = Math.min(routeOne, routeTwo);
     if (!Number.isFinite(shortestDistance) || totalTravelDistance <= 0) return 0;
     return Math.min(100, Math.round((shortestDistance * TILE_SIZE / totalTravelDistance) * 100));
-  }
-
-  function getFinalStars(mappingPercent, routeEfficiency) {
-    if (mappingPercent >= 85 && routeEfficiency >= 65 && playerHealth === 3) return 3;
-    if (mappingPercent >= 55 && routeEfficiency >= 35) return 2;
-    return 1;
   }
 
   function formatCompletionTime(seconds) {
@@ -1550,7 +1546,14 @@
   }
 
   function completeLevel() {
+    if (levelComplete) return;
     document.getElementById('final-victory-summary').classList.add('hidden');
+    const stats = getHUDStats();
+    const result = calculateLevelScore(stats);
+    playerScore = result.totalScore;
+    expeditionScore += playerScore;
+    const record = saveLevelRecord(currentLevelIndex, result);
+    renderCompletionSummary(result, record);
     if (currentLevelIndex === 0 && !level2Unlocked) {
       level2Unlocked = true;
       localStorage.setItem('ruinsMappingLevel2Unlocked', 'true');
@@ -1598,18 +1601,14 @@
     }
     if (currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX) {
       unlockFinalRewards();
-      const stats = getHUDStats();
-      const routeEfficiency = getFinalRouteEfficiency();
-      const stars = getFinalStars(stats.percent, routeEfficiency);
-      playerScore += Math.round(stats.percent * 4 + routeEfficiency * 5 + playerHealth * 100);
-      const bestStars = Math.max(Number(localStorage.getItem('ruinsMappingFinalStars')) || 0, stars);
+      const bestStars = Math.max(Number(localStorage.getItem('ruinsMappingFinalStars')) || 0, result.stars);
       localStorage.setItem('ruinsMappingFinalStars', String(bestStars));
       finalEscapeStats = {
-        totalScore: playerScore,
+        totalScore: expeditionScore,
         completionTime: formatCompletionTime(levelTimer),
         mappingPercent: stats.percent,
-        routeEfficiency,
-        stars
+        routeEfficiency: result.routeEfficiency,
+        stars: result.stars
       };
       finalEscapeActive = true;
       finalEscapeElapsed = 0;
@@ -1681,10 +1680,11 @@
       player.isMoving = distanceMoved > 0;
       if (distanceMoved > 0) {
         playSoundEffect('walk');
-        moveCount++;
         totalTravelDistance += distanceMoved;
         const audioRow = Math.floor(player.y / TILE_SIZE);
         const audioCol = Math.floor(player.x / TILE_SIZE);
+        if (audioRow !== Math.floor(prevY / TILE_SIZE) ||
+            audioCol !== Math.floor(prevX / TILE_SIZE)) moveCount++;
         if (audioRow !== lastAudioTileRow || audioCol !== lastAudioTileCol) {
           lastAudioTileRow = audioRow;
           lastAudioTileCol = audioCol;
@@ -1747,33 +1747,45 @@
     let totalWalkable = 0, exploredWalkable = 0, dangersDiscovered = 0, totalDangers = 0;
     let totalCollapseTiles = 0, collapsedTiles = 0, activeCollapseSeconds = Infinity;
     let totalSpikeTraps = 0, mappedSpikeTraps = 0;
+    let totalSafeTiles = 0, mappedSafeTiles = 0;
     const map = levelsData[currentLevelIndex].map;
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (map[r][c] !== 0) {
+        const tile = map[r][c];
+        if (tile !== 0 && tile !== 4) {
           totalWalkable++;
           if (exploredGrid[r][c] === 1) exploredWalkable++;
         }
-        if (isRiskyTileType(map[r][c])) {
+        if (isRiskyTileType(tile)) {
           totalDangers++;
           if (mappedStatusGrid[r][c] === 2) dangersDiscovered++;
         }
-        if (map[r][c] === 8) {
+        if (tile !== 0 && tile !== 4 && !isRiskyTileType(tile)) {
+          totalSafeTiles++;
+          if (mappedStatusGrid[r][c] === 1) mappedSafeTiles++;
+        }
+        if (tile === 8) {
           totalCollapseTiles++;
           if (collapseStatesGrid[r][c] === 2) collapsedTiles++;
           if (collapseStatesGrid[r][c] === 1) {
             activeCollapseSeconds = Math.min(activeCollapseSeconds, collapseTimersGrid[r][c]);
           }
         }
-        if (isSpikeTrap(map[r][c])) {
+        if (isSpikeTrap(tile)) {
           totalSpikeTraps++;
           if (mappedStatusGrid[r][c] === 2 || activatedTrapsGrid[r][c] === 1) mappedSpikeTraps++;
         }
       }
     }
     const percent = totalWalkable > 0 ? Math.round((exploredWalkable / totalWalkable) * 100) : 0;
+    const safeMappingPercent = totalSafeTiles > 0
+      ? Math.round((mappedSafeTiles / totalSafeTiles) * 100)
+      : 0;
     return {
       percent,
+      safeMappingPercent,
+      mappedSafeTiles,
+      totalSafeTiles,
       dangersDiscovered,
       totalDangers,
       totalCollapseTiles,
@@ -1782,6 +1794,195 @@
       totalSpikeTraps,
       mappedSpikeTraps
     };
+  }
+
+  const LEVEL_SCORE_POINTS = {
+    completion: 300,
+    safeMapping: 240,
+    exploration: 200,
+    route: 200,
+    moves: 120,
+    time: 120,
+    health: 180,
+    optionalReward: 100
+  };
+
+  function getOptimalRouteMoves() {
+    const map = levelsData[currentLevelIndex].map;
+    const start = { row: 2, col: 2 };
+    let exit = null;
+    for (let row = 0; row < ROWS && !exit; row++) {
+      for (let col = 0; col < COLS; col++) {
+        if (map[row][col] === 3) {
+          exit = { row, col };
+          break;
+        }
+      }
+    }
+    if (!exit) return Infinity;
+
+    function distanceBetween(source, destination) {
+      const distances = Array.from({ length: ROWS }, () => Array(COLS).fill(-1));
+      const queue = [source];
+      distances[source.row][source.col] = 0;
+      for (let index = 0; index < queue.length; index++) {
+        const current = queue[index];
+        if (current.row === destination.row && current.col === destination.col) {
+          return distances[current.row][current.col];
+        }
+        for (const [row, col] of [
+          [current.row - 1, current.col],
+          [current.row + 1, current.col],
+          [current.row, current.col - 1],
+          [current.row, current.col + 1]
+        ]) {
+          if (row < 0 || row >= ROWS || col < 0 || col >= COLS ||
+              distances[row][col] !== -1 || map[row][col] === 0 || map[row][col] === 4 ||
+              (map[row][col] === 8 && collapseStatesGrid[row][col] === 2)) continue;
+          distances[row][col] = distances[current.row][current.col] + 1;
+          queue.push({ row, col });
+        }
+      }
+      return Infinity;
+    }
+
+    if (!isPressurePuzzleLevel()) return distanceBetween(start, exit);
+    const [firstPlate, secondPlate] = getActivePressurePlates();
+    const pressureSwitch = getActivePressureSwitch();
+    const routeOne = distanceBetween(start, firstPlate) +
+      distanceBetween(firstPlate, secondPlate) +
+      distanceBetween(secondPlate, pressureSwitch) +
+      distanceBetween(pressureSwitch, exit);
+    const routeTwo = distanceBetween(start, secondPlate) +
+      distanceBetween(secondPlate, firstPlate) +
+      distanceBetween(firstPlate, pressureSwitch) +
+      distanceBetween(pressureSwitch, exit);
+    return Math.min(routeOne, routeTwo);
+  }
+
+  function getStarsForScore(pointsEarned, pointsAvailable) {
+    const ratio = pointsAvailable > 0 ? pointsEarned / pointsAvailable : 0;
+    return ratio >= 0.75 ? 3 : ratio >= 0.48 ? 2 : 1;
+  }
+
+  function calculateLevelScore(stats) {
+    const optimalMoves = getOptimalRouteMoves();
+    const routeEfficiency = currentLevelIndex === FINAL_ESCAPE_LEVEL_INDEX
+      ? getFinalRouteEfficiency()
+      : Number.isFinite(optimalMoves) && optimalMoves > 0
+        ? Math.min(100, Math.round(
+          (optimalMoves * TILE_SIZE / Math.max(optimalMoves * TILE_SIZE, totalTravelDistance)) * 100
+        ))
+        : 0;
+    const parSeconds = Number.isFinite(optimalMoves)
+      ? Math.max(45, optimalMoves * 1.5)
+      : 90;
+    const moveRatio = Number.isFinite(optimalMoves) && optimalMoves > 0
+      ? Math.min(1, optimalMoves / Math.max(optimalMoves, moveCount))
+      : 0;
+    const bonuses = {
+      completion: LEVEL_SCORE_POINTS.completion,
+      safeMapping: Math.round(stats.safeMappingPercent * LEVEL_SCORE_POINTS.safeMapping / 100),
+      exploration: Math.round(stats.percent * LEVEL_SCORE_POINTS.exploration / 100),
+      route: Math.round(routeEfficiency * LEVEL_SCORE_POINTS.route / 100),
+      moves: Math.round(moveRatio * LEVEL_SCORE_POINTS.moves),
+      time: Math.round(Math.max(0, 1 - levelTimer / (parSeconds * 2)) * LEVEL_SCORE_POINTS.time),
+      health: playerHealth * (LEVEL_SCORE_POINTS.health / 3),
+      optionalReward: darkRuinsLanternCollected ? LEVEL_SCORE_POINTS.optionalReward : 0
+    };
+    const awardedPoints = Object.values(bonuses).reduce((total, points) => total + points, 0);
+    const pointsAvailable = LEVEL_SCORE_POINTS.completion +
+      LEVEL_SCORE_POINTS.safeMapping +
+      LEVEL_SCORE_POINTS.exploration +
+      LEVEL_SCORE_POINTS.route +
+      LEVEL_SCORE_POINTS.moves +
+      LEVEL_SCORE_POINTS.time +
+      LEVEL_SCORE_POINTS.health +
+      (currentLevelIndex === 5 ? LEVEL_SCORE_POINTS.optionalReward : 0);
+    return {
+      bonuses,
+      awardedPoints,
+      totalScore: Math.max(0, playerScore) + awardedPoints,
+      stars: getStarsForScore(awardedPoints, pointsAvailable),
+      pointsAvailable,
+      optimalMoves,
+      routeEfficiency,
+      parSeconds,
+      moves: moveCount,
+      time: levelTimer,
+      health: playerHealth,
+      explorationPercent: stats.percent,
+      safeMappingPercent: stats.safeMappingPercent,
+      mappedSafeTiles: stats.mappedSafeTiles,
+      totalSafeTiles: stats.totalSafeTiles,
+      optionalRewardFound: darkRuinsLanternCollected
+    };
+  }
+
+  function saveLevelRecord(levelIndex, result) {
+    const prefix = `ruinsMappingLevel${levelIndex + 1}`;
+    try {
+      function readNumber(suffix, fallback) {
+        const stored = localStorage.getItem(`${prefix}${suffix}`);
+        if (stored === null) return fallback;
+        const value = Number(stored);
+        return Number.isFinite(value) && value >= 0 ? value : fallback;
+      }
+
+      const record = {
+        bestScore: Math.max(readNumber('BestScore', 0), result.totalScore),
+        bestTime: Math.min(readNumber('BestTime', Infinity), result.time),
+        bestStars: Math.max(readNumber('BestStars', 0), result.stars),
+        runs: readNumber('Runs', 0) + 1,
+        bestMapping: Math.max(readNumber('BestMapping', 0), result.explorationPercent),
+        bestSafeMapping: Math.max(readNumber('BestSafeMapping', 0), result.safeMappingPercent),
+        bestRouteEfficiency: Math.max(readNumber('BestRouteEfficiency', 0), result.routeEfficiency),
+        bestMoves: Math.min(readNumber('BestMoves', Infinity), result.moves)
+      };
+      Object.keys(record).forEach(key => {
+        const suffix = key.charAt(0).toUpperCase() + key.slice(1);
+        localStorage.setItem(`${prefix}${suffix}`, String(record[key]));
+      });
+      return record;
+    } catch (error) {
+      console.warn('Could not save this level result; gameplay will continue.', error);
+      return {
+        bestScore: result.totalScore,
+        bestTime: result.time,
+        bestStars: result.stars,
+        runs: 1,
+        bestMapping: result.explorationPercent,
+        bestSafeMapping: result.safeMappingPercent,
+        bestRouteEfficiency: result.routeEfficiency,
+        bestMoves: result.moves
+      };
+    }
+  }
+
+  function renderCompletionSummary(result, record) {
+    document.getElementById('completion-score').textContent = result.totalScore.toLocaleString();
+    const stars = document.getElementById('completion-stars');
+    stars.textContent = `${'★'.repeat(result.stars)}${'☆'.repeat(3 - result.stars)}`;
+    stars.setAttribute('aria-label', `${result.stars} out of 3 stars`);
+    stars.classList.toggle('earned', result.stars > 0);
+    document.getElementById('completion-best-score').textContent = record.bestScore.toLocaleString();
+    const bestStars = document.getElementById('completion-best-stars');
+    bestStars.textContent = `${'★'.repeat(record.bestStars)}${'☆'.repeat(3 - record.bestStars)}`;
+    bestStars.setAttribute('aria-label', `${record.bestStars} out of 3 best stars`);
+    document.getElementById('completion-best-time').textContent = formatCompletionTime(record.bestTime);
+    document.getElementById('completion-runs').textContent = record.runs;
+    document.getElementById('completion-exploration').textContent = `${result.explorationPercent}%`;
+    document.getElementById('completion-safe-mapping').textContent =
+      `${result.safeMappingPercent}% (${result.mappedSafeTiles}/${result.totalSafeTiles})`;
+    document.getElementById('completion-route-efficiency').textContent = `${result.routeEfficiency}%`;
+    document.getElementById('completion-moves').textContent = `${result.moves} / ${record.bestMoves}`;
+    document.getElementById('completion-time-health').textContent =
+      `${formatCompletionTime(result.time)} / ${result.health} ❤`;
+    document.getElementById('completion-reward').textContent =
+      `+${result.awardedPoints.toLocaleString()} points · ${result.stars} star${result.stars === 1 ? '' : 's'}` +
+      (result.optionalRewardFound ? ' · Ancient Lantern bonus +100' : '');
+    document.querySelector('.score-rules').open = false;
+    document.getElementById('completion-score-summary').classList.remove('hidden');
   }
 
   function updateHUDDOM() {
@@ -2772,6 +2973,7 @@
     continueLevel8Btn.classList.add('hidden');
     continueLevel9Btn.classList.add('hidden');
     continueLevel10Btn.classList.add('hidden');
+    document.getElementById('completion-score-summary').classList.add('hidden');
     document.getElementById('final-victory-summary').classList.add('hidden');
     document.getElementById('objective-text').textContent = currentLevelIndex === 3
       ? "Map the ancient maze, uncover hidden shortcuts, and reach the exit far from the entrance."
@@ -2876,6 +3078,7 @@
   }
 
   function startGame(withMenuTransition, levelIndex) {
+    if (withMenuTransition) expeditionScore = 0;
     resetLevel(levelIndex);
     initializeAudio();
     startMenu.style.opacity = withMenuTransition ? '0' : '1';
@@ -3003,7 +3206,10 @@
     });
   });
 
-  document.getElementById('replay-btn').addEventListener('click', () => { startGame(false, currentLevelIndex); });
+  document.getElementById('replay-btn').addEventListener('click', () => {
+    expeditionScore = 0;
+    startGame(false, currentLevelIndex);
+  });
   document.getElementById('complete-menu-btn').addEventListener('click', returnToMenu);
 
 })();

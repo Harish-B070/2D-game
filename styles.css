@@ -376,6 +376,95 @@ canvas {
   background: rgba(185, 154, 100, .08);
 }
 
+.completion-score-summary {
+  margin: 0 0 18px;
+  padding: 12px;
+  border: 1px solid rgba(229, 195, 126, .42);
+  background: linear-gradient(145deg, rgba(33, 35, 27, .92), rgba(15, 19, 15, .96));
+  text-align: left;
+}
+
+.completion-score-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 3px 12px;
+  margin-bottom: 10px;
+}
+
+.completion-score-head > span {
+  color: var(--bronze);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .15em;
+}
+
+.completion-score-head > strong {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  color: var(--gold-glow);
+  font: 700 25px Cinzel, Georgia, serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.completion-stars {
+  color: #806b43;
+  font: 700 20px Cinzel, Georgia, serif;
+  letter-spacing: .1em;
+}
+
+.completion-stars.earned {
+  color: var(--gold-glow);
+  text-shadow: 0 0 14px rgba(229, 195, 126, .55);
+  animation: reward-star-rise .55s ease-out both;
+}
+
+.completion-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.completion-stat-grid .victory-stat {
+  padding: 8px 10px;
+}
+
+.completion-stat-grid .victory-stat strong {
+  font-size: 14px;
+}
+
+.completion-reward {
+  margin: 10px 0 0 !important;
+  padding: 8px 10px;
+  border: 1px solid rgba(229, 195, 126, .28);
+  background: rgba(229, 195, 126, .08);
+  color: var(--gold-glow) !important;
+  font-size: 11px !important;
+  font-weight: 700;
+  letter-spacing: .06em;
+  animation: reward-rise .55s ease-out both;
+}
+
+.score-rules {
+  margin-top: 10px;
+  color: #c5c2b2;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.score-rules summary {
+  color: var(--bronze);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.score-rules ul {
+  margin: 7px 0 0;
+  padding-left: 18px;
+}
+
+.score-rules li + li { margin-top: 3px; }
+
 .victory-stat span,
 .final-rewards span {
   color: var(--bronze);
@@ -522,6 +611,13 @@ canvas {
 
 @keyframes fadeInDown { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes zoomIn { from { opacity: 0; transform: translate(-50%, -50%) scale(0.92); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes reward-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes reward-star-rise { from { opacity: .35; transform: scale(.75); } to { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .completion-stars.earned,
+  .completion-reward { animation: none; }
+}
 
 @media (max-width: 600px) {
   .topbar { height: 70px; }
@@ -536,4 +632,7 @@ canvas {
   .level-complete-panel { padding: 18px 14px; }
   .victory-stat { padding: 8px; }
   .victory-stat strong { font-size: 14px; }
+  .completion-score-summary { padding: 10px; }
+  .completion-stat-grid .victory-stat { padding: 7px; }
+  .completion-stat-grid .victory-stat strong { font-size: 12px; }
 }

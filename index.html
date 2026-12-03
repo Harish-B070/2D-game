@@ -144,6 +144,37 @@
         <p id="complete-step" class="tutorial-step">EXPEDITION COMPLETE</p>
         <h2 id="complete-title">The Broken Floor</h2>
         <p id="complete-copy">You found the exit. Well done, explorer!</p>
+        <section id="completion-score-summary" class="completion-score-summary hidden" aria-live="polite">
+          <div class="completion-score-head">
+            <span>LEVEL SCORE</span>
+            <strong id="completion-score">0</strong>
+            <div id="completion-stars" class="completion-stars" aria-label="Stars earned">☆☆☆</div>
+          </div>
+          <div class="completion-stat-grid">
+            <div class="victory-stat"><span>BEST SCORE</span><strong id="completion-best-score">0</strong></div>
+            <div class="victory-stat"><span>BEST STARS</span><strong id="completion-best-stars">☆☆☆</strong></div>
+            <div class="victory-stat"><span>BEST TIME</span><strong id="completion-best-time">—</strong></div>
+            <div class="victory-stat"><span>LEVEL RUNS</span><strong id="completion-runs">1</strong></div>
+            <div class="victory-stat"><span>EXPLORATION</span><strong id="completion-exploration">0%</strong></div>
+            <div class="victory-stat"><span>SAFE MAPPING</span><strong id="completion-safe-mapping">0%</strong></div>
+            <div class="victory-stat"><span>ROUTE EFFICIENCY</span><strong id="completion-route-efficiency">0%</strong></div>
+            <div class="victory-stat"><span>MOVES / BEST</span><strong id="completion-moves">0 / 0</strong></div>
+            <div class="victory-stat"><span>TIME / HEARTS</span><strong id="completion-time-health">00:00 / 3</strong></div>
+          </div>
+          <p id="completion-reward" class="completion-reward"></p>
+          <details class="score-rules">
+            <summary>How score and stars are earned</summary>
+            <ul>
+              <li>Finish the level: +300 points.</li>
+              <li>Map safe tiles: up to +240; explore the map: up to +200.</li>
+              <li>Efficient route: up to +200; tile moves count each new tile entered and award up to +120.</li>
+              <li>Finish faster: up to +120, reduced gradually to zero at twice the route-based target time.</li>
+              <li>Keep your hearts: +60 per remaining heart. The optional lantern gives +100.</li>
+              <li>Each level starts with 1,000 points. Trap/collapse hits subtract 150, bomb traps 180, and patrol hits 120.</li>
+              <li>Finishing guarantees 1 star; earn at least 48% of available bonus points for 2, or 75% for 3.</li>
+            </ul>
+          </details>
+        </section>
         <div id="final-victory-summary" class="final-victory-summary hidden" aria-label="Final expedition results">
           <div class="victory-stat"><span>TOTAL SCORE</span><strong id="final-total-score">0</strong></div>
           <div class="victory-stat"><span>COMPLETION TIME</span><strong id="final-completion-time">00:00</strong></div>
