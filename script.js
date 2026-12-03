@@ -11,6 +11,11 @@
   let gameStarted = false;
   let isPaused = false;
   let screenShake = 0;
+  let particles = [];
+  let discoveryAnimations = [];
+  let walkDustTimer = 0;
+  let sceneTransitionTimer = 0;
+  let victoryEffectTimer = 0;
   let warningMessage = "";
   let warningTimer = 0;
   let levelComplete = false;
@@ -28,6 +33,9 @@
   const TILE_SIZE = 40;
   const COLS = WIDTH / TILE_SIZE;
   const ROWS = HEIGHT / TILE_SIZE;
+  const MAX_PARTICLES = 120;
+  const prefersReducedMotion = window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const MOVING_HAZARD_STEP_SECONDS = 2.4;
   const MOVING_HAZARD_WARNING_SECONDS = 0.9;
   const MOVING_HAZARD_ANIMATION_SECONDS = 0.3;
@@ -634,10 +642,11 @@
     collapseStatesGrid = [];
     collapseTimersGrid = [];
     collapseEffects = [];
+    discoveryAnimations = [];
     plannedRoute = [];
 
     for (let r = 0; r < ROWS; r++) {
-      let expRow = [], statusRow = [], animRow = [], trigRow = [], trapAnimRow = [], collapseRow = [], timerRow = [];
+      let expRow = [], statusRow = [], animRow = [], trigRow = [], trapAnimRow = [], collapseRow = [], timerRow = [], discoveryRow = [];
       for (let c = 0; c < COLS; c++) {
         expRow.push(0);
         statusRow.push(0);
@@ -646,6 +655,7 @@
         trapAnimRow.push(0);
         collapseRow.push(0);
         timerRow.push(0);
+        discoveryRow.push(0);
       }
       exploredGrid.push(expRow);
       mappedStatusGrid.push(statusRow);
@@ -654,6 +664,7 @@
       trapAnimationGrid.push(trapAnimRow);
       collapseStatesGrid.push(collapseRow);
       collapseTimersGrid.push(timerRow);
+      discoveryAnimations.push(discoveryRow);
     }
   }
   initGrids();
@@ -686,6 +697,112 @@
       }
     }
   }
+
+  function spawnParticle(x, y, color, velocityX, velocityY, lifetime, size, gravity) {
+    if (prefersReducedMotion || particles.length >= MAX_PARTICLES) return;
+    particles.push({
+      x,
+      y,
+      vx: velocityX,
+      vy: velocityY,
+      life: lifetime,
+      maxLife: lifetime,
+      size,
+      color,
+      gravity: gravity || 0
+    });
+  }
+
+  function spawnParticleBurst(x, y, color, count, speed) {
+    if (prefersReducedMotion) return;
+    for (let i = 0; i < count && particles.length < MAX_PARTICLES; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const velocity = speed * (0.45 + Math.random() * 0.55);
+      spawnParticle(
+        x,
+        y,
+        color,
+        Math.cos(angle) * velocity,
+        Math.sin(angle) * velocity,
+        0.35 + Math.random() * 0.35,
+        1.5 + Math.random() * 2,
+        12
+      );
+    }
+  }
+
+  function exploreTile(row, col, animate) {
+    if (exploredGrid[row][col] === 1) return;
+    exploredGrid[row][col] = 1;
+    if (!animate) return;
+
+    discoveryAnimations[row][col] = 0.55;
+    const tile = levelsData[currentLevelIndex].map[row][col];
+    const color = isRiskyTileType(tile) ? '#ff9a68' : '#b8a4ed';
+    const centerX = col * TILE_SIZE + TILE_SIZE / 2;
+    const centerY = row * TILE_SIZE + TILE_SIZE / 2;
+    spawnParticle(centerX, centerY, color, 0, -15, 0.48, 2, 0);
+  }
+
+  function updateVisualEffects(dt) {
+    screenShake = Math.max(0, screenShake - dt * 45);
+    sceneTransitionTimer = Math.max(0, sceneTransitionTimer - dt);
+    victoryEffectTimer = Math.max(0, victoryEffectTimer - dt);
+
+    for (let row = 0; row < ROWS; row++) {
+      for (let col = 0; col < COLS; col++) {
+        discoveryAnimations[row][col] = Math.max(0, discoveryAnimations[row][col] - dt);
+      }
+    }
+
+    particles = particles.filter(particle => {
+      particle.life -= dt;
+      particle.x += particle.vx * dt;
+      particle.y += particle.vy * dt;
+      particle.vy += particle.gravity * dt;
+      return particle.life > 0;
+    });
+
+    if (gameStarted && !isPaused && !levelComplete && player.isMoving) {
+      walkDustTimer -= dt;
+      if (walkDustTimer <= 0) {
+        walkDustTimer = 0.12;
+        const trailingX = player.x - player.dx * 4;
+        const trailingY = player.y - player.dy * 4 + 9;
+        spawnParticle(trailingX, trailingY, 'rgba(190, 174, 143, 0.72)',
+          (Math.random() - 0.5) * 12, -8 - Math.random() * 8, 0.35, 2, -8);
+      }
+    } else {
+      walkDustTimer = 0;
+    }
+  }
+
+  function drawParticles() {
+    particles.forEach(particle => {
+      ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife);
+      ctx.fillStyle = particle.color;
+      ctx.beginPath();
+      ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function triggerVictoryEffect() {
+    victoryEffectTimer = 1.4;
+    spawnParticleBurst(player.x, player.y, '#f4d28d', 34, 72);
+    spawnParticleBurst(player.x, player.y, '#b8a4ed', 18, 48);
+  }
+
+  function drawSceneTransition() {
+    if (sceneTransitionTimer <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.9, sceneTransitionTimer / 0.65);
+    ctx.fillStyle = '#050705';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.restore();
+  }
+
   revealStartingArea();
 
   const tutorialSteps = [
@@ -833,7 +950,7 @@
       for (let c = 0; c < COLS; c++) {
         if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= scanRadius) {
           if (currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX) {
-            exploredGrid[r][c] = 1;
+            exploreTile(r, c, true);
           }
           inspectAndMapTile(r, c);
         }
@@ -977,6 +1094,7 @@
 
         collapseStatesGrid[row][col] = 2;
         collapseEffects.push({ row, col, timer: 0.8 });
+        spawnParticleBurst(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#c1a17f', 14, 58);
         screenShake = 12;
         playBombSound();
         triggerWarning("FLOOR COLLAPSED!");
@@ -1023,6 +1141,7 @@
       activatedTrapsGrid[pRow][pCol] = 1;
       mappingAnimations[pRow][pCol] = 1.0;
       trapAnimationGrid[pRow][pCol] = 0.65;
+      spawnParticleBurst(player.x, player.y, '#ff805d', 12, 54);
       screenShake = 15;
       playerHealth = Math.max(0, playerHealth - 1);
       playerScore = Math.max(0, playerScore - 150);
@@ -1046,6 +1165,7 @@
     const plateIndex = getPressurePlateIndex(row, col);
     if (plateIndex !== -1 && !pressurePlatesActivated[plateIndex]) {
       pressurePlatesActivated[plateIndex] = true;
+      spawnParticleBurst(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#d6c092', 8, 34);
       const pressedCount = pressurePlatesActivated.filter(Boolean).length;
       triggerWarning(`PRESSURE PLATE ${plateIndex + 1} PRESSED (${pressedCount}/2)`);
     }
@@ -1054,6 +1174,7 @@
     pressureHazardTriggered = true;
     pressureHazardAnimation = 0.8;
     activatedTrapsGrid[row][col] = 1;
+    spawnParticleBurst(col * TILE_SIZE + TILE_SIZE / 2, row * TILE_SIZE + TILE_SIZE / 2, '#ff805d', 14, 58);
     screenShake = 12;
     playerHealth = Math.max(0, playerHealth - 1);
     playerScore = Math.max(0, playerScore - 180);
@@ -1089,6 +1210,13 @@
     pressureSwitchActivated = true;
     pressureDoorOpen = true;
     pressureDoorOpening = 0.8;
+    spawnParticleBurst(
+      pressureSwitch.col * TILE_SIZE + TILE_SIZE / 2,
+      pressureSwitch.row * TILE_SIZE + TILE_SIZE / 2,
+      '#c9b2f6',
+      18,
+      46
+    );
     mappingAnimations[pressureDoor.row][pressureDoor.col] = 1;
     mappedStatusGrid[pressureDoor.row][pressureDoor.col] = 1;
     screenShake = 5;
@@ -1111,6 +1239,16 @@
       if (hazard.secondsUntilMove <= 0) {
         hazard.previousPosition = hazard.route[hazard.routeIndex];
         hazard.routeIndex = (hazard.routeIndex + 1) % hazard.route.length;
+        const destination = hazard.route[hazard.routeIndex];
+        if (exploredGrid[destination.row][destination.col] === 1) {
+          spawnParticleBurst(
+            destination.col * TILE_SIZE + TILE_SIZE / 2,
+            destination.row * TILE_SIZE + TILE_SIZE / 2,
+            '#ff9a68',
+            4,
+            24
+          );
+        }
         hazard.secondsUntilMove += MOVING_HAZARD_STEP_SECONDS;
         hazard.warningShown = false;
         hazard.animationRemaining = MOVING_HAZARD_ANIMATION_SECONDS;
@@ -1369,6 +1507,7 @@
       };
       finalEscapeActive = true;
       finalEscapeElapsed = 0;
+      triggerVictoryEffect();
       levelComplete = true;
       isPaused = true;
       screenShake = 0;
@@ -1408,12 +1547,12 @@
     continueLevel8Btn.classList.toggle('hidden', currentLevelIndex !== 6);
     continueLevel9Btn.classList.toggle('hidden', currentLevelIndex !== COLLAPSE_LEVEL_INDEX);
     continueLevel10Btn.classList.toggle('hidden', currentLevelIndex !== HAZARD_STORM_LEVEL_INDEX);
+    triggerVictoryEffect();
     completePanel.classList.remove('hidden');
   }
 
   function updatePlayer(dt) {
     if (!gameStarted || isPaused || levelComplete) return;
-    if (screenShake > 0) screenShake -= 1;
     if (warningTimer > 0) warningTimer -= dt;
     pressureDoorOpening = Math.max(0, pressureDoorOpening - dt);
     pressureHazardAnimation = Math.max(0, pressureHazardAnimation - dt);
@@ -1432,11 +1571,11 @@
       if (!checkPlayerCollision(player.x + player.dx, player.y)) player.x += player.dx;
       if (!checkPlayerCollision(player.x, player.y + player.dy)) player.y += player.dy;
       const distanceMoved = Math.hypot(player.x - prevX, player.y - prevY);
+      player.isMoving = distanceMoved > 0;
       if (distanceMoved > 0) {
         moveCount++;
         totalTravelDistance += distanceMoved;
       }
-      player.animTimer += 0.15;
     }
 
     checkTrapActivation();
@@ -1455,6 +1594,7 @@
         !darkRuinsLanternCollected) {
       darkRuinsLanternCollected = true;
       player.visionRadius = DARK_RUINS_LANTERN_VISION_RADIUS;
+      spawnParticleBurst(player.x, player.y, '#ffcf83', 18, 48);
       levelsData[currentLevelIndex].map[pRow][pCol] = 1;
       triggerWarning("ANCIENT LANTERN FOUND - LIGHT RADIUS INCREASED");
     }
@@ -1468,7 +1608,9 @@
 
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
-        if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= player.visionRadius) exploredGrid[r][c] = 1;
+        if (Math.sqrt((c - pCol) ** 2 + (r - pRow) ** 2) <= player.visionRadius) {
+          exploreTile(r, c, true);
+        }
       }
     }
 
@@ -1646,17 +1788,46 @@
   function drawPlayer() {
     ctx.save();
     ctx.translate(player.x, player.y);
-    let bounce = player.isMoving ? Math.sin(player.animTimer * 2) * 2 : 0;
-    
+    const gait = player.isMoving ? Math.sin(player.animTimer * 1.5) : 0;
+    const bounce = player.isMoving ? Math.abs(gait) * 1.5 : Math.sin(player.animTimer) * 0.65;
+    const footSwing = gait * 3;
+    const faceX = player.facing === 'LEFT' ? -3 : player.facing === 'RIGHT' ? 3 : 0;
+    const faceY = player.facing === 'UP' ? -3 : player.facing === 'DOWN' ? 3 : 0;
+
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    ctx.beginPath(); ctx.ellipse(0, player.radius - 2, 10, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, player.radius - 2, 10 - bounce, 5 - bounce * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#58432f';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-4, 5 + bounce);
+    ctx.lineTo(-5 - footSwing, 11 + bounce);
+    ctx.moveTo(4, 5 + bounce);
+    ctx.lineTo(5 + footSwing, 11 + bounce);
+    ctx.stroke();
 
     ctx.fillStyle = '#b99a64';
-    ctx.beginPath(); ctx.roundRect(-9, -10 + bounce, 18, 20, 4); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-9, -10 - bounce, 18, 20, 4); ctx.fill();
     ctx.strokeStyle = '#ffdf73'; ctx.lineWidth = 1; ctx.stroke();
 
+    ctx.strokeStyle = '#806440';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-8, -5 - bounce);
+    ctx.lineTo(-11 - gait * 2, 2 - bounce);
+    ctx.moveTo(8, -5 - bounce);
+    ctx.lineTo(11 + gait * 2, 2 - bounce);
+    ctx.stroke();
+
     ctx.fillStyle = '#e5c37e';
-    ctx.beginPath(); ctx.arc(0, -12 + bounce, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -12 - bounce, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#30251b';
+    ctx.beginPath();
+    ctx.arc(faceX, -12 - bounce + faceY, 1.5, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1778,7 +1949,10 @@
   function drawGameArena() {
     ctx.save();
     if (screenShake > 0) {
-      ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+      ctx.translate(
+        Math.sin(time * 73) * screenShake * 0.35,
+        Math.cos(time * 61) * screenShake * 0.28
+      );
     }
     const darkRuins = currentLevelIndex === 5 || currentLevelIndex === HAZARD_STORM_LEVEL_INDEX;
     const collapseLevel = currentLevelIndex === COLLAPSE_LEVEL_INDEX;
@@ -1984,6 +2158,25 @@
           ctx.textAlign = 'center';
           ctx.fillText(pressurePuzzleClueMapped ? 'R' : '?', x + TILE_SIZE / 2, y + 25);
           ctx.textAlign = 'start';
+          const runePulse = 0.45 + Math.sin(time * 2.8) * 0.18;
+          ctx.strokeStyle = `rgba(185, 164, 237, ${runePulse})`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 13 + Math.sin(time * 2.8) * 2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(224, 207, 255, ${runePulse})`;
+          for (let mote = 0; mote < 3; mote++) {
+            const angle = time * 1.4 + mote * Math.PI * 2 / 3;
+            ctx.beginPath();
+            ctx.arc(
+              x + TILE_SIZE / 2 + Math.cos(angle) * 16,
+              y + TILE_SIZE / 2 + Math.sin(angle) * 16,
+              1.5,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
         } else if (tile === 11) {
           ctx.fillStyle = inVision ? '#2d293b' : '#151321';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
@@ -2054,6 +2247,14 @@
         } else if (tile === 3) {
           ctx.fillStyle = darkRuins ? '#302d42' : finalEscape ? '#574322' : currentLevelIndex === 3 ? '#393541' : '#263a30';
           ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+          const exitGlow = ctx.createRadialGradient(
+            x + TILE_SIZE / 2, y + TILE_SIZE / 2, 2,
+            x + TILE_SIZE / 2, y + TILE_SIZE / 2, 28
+          );
+          exitGlow.addColorStop(0, `rgba(255, 215, 136, ${0.22 + Math.sin(time * 3.2) * 0.06})`);
+          exitGlow.addColorStop(1, 'rgba(255, 193, 110, 0)');
+          ctx.fillStyle = exitGlow;
+          ctx.fillRect(x - 4, y - 4, TILE_SIZE + 8, TILE_SIZE + 8);
           ctx.fillStyle = finalEscape
             ? `rgba(255, 213, 128, ${0.72 + Math.sin(time * 4) * 0.18})`
             : darkRuins
@@ -2071,6 +2272,28 @@
         } else if (tile === 4) {
           ctx.fillStyle = inVision ? '#263a30' : '#18241e'; ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
           ctx.fillStyle = inVision ? '#395443' : '#26382d'; ctx.fillRect(x + 8, y + 8, TILE_SIZE - 16, TILE_SIZE - 16);
+        }
+
+        const discovery = discoveryAnimations[r][c];
+        if (discovery > 0) {
+          const progress = 1 - discovery / 0.55;
+          ctx.save();
+          ctx.globalAlpha = discovery / 0.55;
+          ctx.strokeStyle = isRiskyTileType(tile) ? '#ff9a68' : '#c5b2f3';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x + TILE_SIZE / 2, y + TILE_SIZE / 2, 4 + progress * 19, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (mapStatus === 1 && (tile === 1 || tile === 2)) {
+          const safePulse = 0.035 + (Math.sin(time * 2.2 + r + c) + 1) * 0.025;
+          ctx.fillStyle = `rgba(126, 222, 164, ${safePulse})`;
+          ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = `rgba(151, 238, 183, ${safePulse * 5})`;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(x + 3, y + 3, TILE_SIZE - 6, TILE_SIZE - 6);
         }
 
         if (isSpikeTrap(tile) && (mapStatus === 2 || activatedTrapsGrid[r][c] === 1)) {
@@ -2102,8 +2325,9 @@
         }
 
         if (mapStatus === 2 || activatedTrapsGrid[r][c] === 1) {
-          ctx.fillStyle = 'rgba(231, 76, 60, 0.35)'; ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
-          ctx.strokeStyle = '#e74c3c'; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          const dangerPulse = 0.22 + (Math.sin(time * 6 + r + c) + 1) * 0.07;
+          ctx.fillStyle = `rgba(231, 76, 60, ${dangerPulse})`; ctx.fillRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+          ctx.strokeStyle = `rgba(255, 113, 91, ${0.55 + dangerPulse})`; ctx.lineWidth = 2; ctx.strokeRect(x + 2, y + 2, TILE_SIZE - 4, TILE_SIZE - 4);
           ctx.fillStyle = '#ff4d4d'; ctx.font = 'bold 13px Inter, sans-serif'; ctx.fillText('!', x + 6, y + 16);
         }
 
@@ -2162,10 +2386,27 @@
       ctx.restore();
     });
 
+    drawParticles();
     drawDarkRuinsLight();
     drawPlannedRoute();
     drawMovingHazards();
     drawPlayer();
+
+    if (victoryEffectTimer > 0) {
+      const progress = 1 - victoryEffectTimer / 1.4;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - progress);
+      ctx.strokeStyle = '#f4d28d';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, 12 + progress * 92, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#b8a4ed';
+      ctx.beginPath();
+      ctx.arc(player.x, player.y, 20 + progress * 68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (plannedRoute.length > 0) {
       ctx.fillStyle = 'rgba(16, 20, 15, 0.9)';
@@ -2200,10 +2441,13 @@
         }
       }
       updatePlayer(dt);
+      player.animTimer += dt * (player.isMoving && !isPaused ? 12 : 2);
       drawGameArena();
       if (finalEscapeActive) drawFinalEscapeSequence();
       updateHUDDOM();
     }
+    updateVisualEffects(dt);
+    drawSceneTransition();
   }
 
   let previous = 0;
@@ -2342,10 +2586,17 @@
     finalEscapeElapsed = 0;
     finalEscapeStats = null;
     screenShake = 0;
+    particles = [];
+    walkDustTimer = 0;
+    sceneTransitionTimer = 0;
+    victoryEffectTimer = 0;
     warningMessage = "";
     warningTimer = 0;
     player.x = SPAWN_X;
     player.y = SPAWN_Y;
+    player.dx = 0;
+    player.dy = 0;
+    player.isMoving = false;
     player.visionRadius = levelIndex === 5 || levelIndex === HAZARD_STORM_LEVEL_INDEX
       ? DARK_RUINS_VISION_RADIUS
       : DEFAULT_VISION_RADIUS;
@@ -2480,6 +2731,7 @@
       startMenu.classList.add('hidden');
       gameStarted = true;
       isPaused = true;
+      sceneTransitionTimer = 0.65;
       renderTutorialStep();
       tutorialPanel.classList.remove('hidden');
     };
@@ -2493,6 +2745,7 @@
 
   function returnToMenu() {
     resetLevel(0);
+    sceneTransitionTimer = 0.45;
     startMenu.style.opacity = '1';
     startMenu.classList.remove('hidden');
     updateLevelUnlockUI();
